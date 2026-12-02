@@ -1,0 +1,59 @@
+{
+  "releases": [
+    {
+      "version": "1.1.3",
+      "date": "2026-12-02",
+      "title": "Download Otomatis GDA Data Log (Vital & Non-Vital)",
+      "changes": [
+        "GDA Data Log Vital dan Non-Vital kini ikut diunduh pada setiap jadwal download, sama seperti tombol Download di halaman GDA Data Logs pada web ElectroLogIXS. File disimpan utuh sebagai gda_vital.log dan gda_nonvital.log di folder unit.",
+        "Keutuhan file GDA diperiksa (checksum tiap baris dan penutup END OF DATA) sebelum disimpan, sehingga unduhan yang terputus tidak menimpa file sebelumnya.",
+        "Bila log GDA di perangkat dimulai ulang (misalnya terhapus setelah restart), file lama tidak ditimpa melainkan disimpan dengan nama berakhiran _lama_ dan jam saat terdeteksi (contoh: gda_vital_lama_141503.log), walaupun log baru sudah lebih panjang.",
+        "Tabel hasil download menampilkan jumlah record GDA Vital dan Non-Vital. Bila GDA gagal diunduh, log lain tetap tersimpan dan unit ditandai PERINGATAN."
+      ]
+    },
+    {
+      "version": "1.1.2",
+      "date": "2026-12-01",
+      "title": "Perbaikan Data Log: Nilai Variabel Ikut Tersimpan",
+      "changes": [
+        "Data Log kini menyimpan nilai variabel (contoh: S4-IND =T) di bawah setiap entri Vital / Non-Vital Recorder, sama seperti hasil tombol Download pada web ElectroLogIXS.",
+        "Jumlah baris pada riwayat download tetap dihitung per entri log, bukan per baris nilai.",
+        "Download tidak lagi terpotong atau memuat halaman ganda bila ada entri baru masuk ke log perangkat ketika proses download sedang berjalan.",
+        "Akhir baris file log diseragamkan ke format Windows (CRLF), sama seperti file hasil Download web, sehingga terbaca rapi di Notepad."
+      ]
+    },
+    {
+      "version": "1.1.1",
+      "date": "2026-12-01",
+      "title": "Perbaikan Failover Dual-LAN di PC dengan Banyak Adaptor",
+      "changes": [
+        "Aplikasi tidak lagi langsung error pada PC dengan banyak adaptor jaringan — adaptor yang tidak dipakai tidak perlu di-disable.",
+        "Bila IP 1 PC tidak ada atau kabel LAN 1 dicabut, download langsung memakai jalur LAN 2 (IP 2).",
+        "Status aktif IP PC kini dicek langsung ke Windows (IP benar-benar bisa dipakai sebagai alamat sumber), bukan dari daftar adaptor."
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-11-30",
+      "title": "Dukungan Dual-LAN, Multi-ELIXS (1–3 Unit) & Retensi Otomatis",
+      "changes": [
+        "Redundansi Dual-LAN: mendukung 2 IP untuk PC (LAN 1 & LAN 2) dan 2 IP untuk tiap unit ELIXS dengan perpindahan jalur otomatis (failover).",
+        "Multi-Unit ELIXS: mendukung penarikan log otomatis untuk 1 hingga 3 unit ElectroLogIXS dalam satu stasiun ke subfolder terpisah.",
+        "Proteksi Konfigurasi Admin: menggunakan file config.ini otomatis di C:\\Program Files\\ElectroLogIXS\\ (Read-Only untuk operator biasa, aman saat upgrade versi).",
+        "Akurasi Zona Waktu WIB: memperbaiki penamaan folder tanggal log agar mengikuti waktu lokal PC (bukan UTC).",
+        "Retensi Otomatis 90 Hari: menghapus otomatis folder log harian di Desktop\\Logs yang berusia lebih dari 90 hari.",
+        "Proteksi Sesi Terputus (Anti Log Terpotong): mendeteksi jika sesi terlempar ke login.html di tengah pengunduhan halaman, melakukan login ulang otomatis, dan membatalkan simpan bila sesi terus terputus agar log tidak terpotong.",
+        "Informasi Versi & Notifikasi Pembaruan Offline: menampilkan versi aktif beserta riwayat perubahan setiap kali aplikasi diperbarui."
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "date": "2025-11-12",
+      "title": "Rilis Awal Aplikasi ElectroLogIXS Logger",
+      "changes": [
+        "Otomatisasi login challenge-response HMAC-MD5 ke antarmuka web ElectroLogIXS XP4.",
+        "Pengunduhan log harian untuk System Log, Configuration Log, dan Data Log."
+      ]
+    }
+  ]
+}

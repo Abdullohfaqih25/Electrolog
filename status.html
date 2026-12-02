@@ -3,369 +3,882 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Status Download Logs</title>
+  <title>ElectroLogIXS Logger</title>
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
+    /* Tema Industrial Dark / HMI: tampilan normal tenang (abu-abu netral),
+       warna jenuh hanya untuk status (hijau OK, amber peringatan, merah gagal).
+       Tata letak meniru halaman web ElectroLogIXS: header logo, tab biru, sidebar grup, kotak log. */
+    :root {
+      --bg: #15191e;
+      --panel: #1d2228;
+      --panel-2: #242a31;
+      --border: #323a43;
+      --text: #d6dbe0;
+      --muted: #8a949e;
+      --accent: #5b9be0;        /* biru judul & tab, seperti halaman ELIXS */
+      --accent-strong: #2f6fb5;
+      --ok: #3fb950;
+      --warn: #e0a526;
+      --fail: #f0524f;
+      --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+
+      /* Kaca hanya untuk lapisan kontrol/navigasi (header, tab, sidebar, tombol, status bar, modal).
+         Konten (status, tabel, log) tetap solid agar keterbacaan HMI terjaga. */
+      --glass: rgba(44, 51, 60, 0.55);
+      --glass-border: rgba(255, 255, 255, 0.12);
+      --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+      --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 60%);
+      --blur: blur(18px) saturate(150%);
     }
+
+    /* Windows 11: latar jendela = material Mica (warna wallpaper), halaman dibuat semi-transparan */
+    html.material body { background: rgba(10, 13, 17, 0.45); }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
 
     body {
-      font-family: 'Courier New', 'Consolas', monospace;
-      padding: 20px;
-      background: #0a0e27;
       min-height: 100vh;
-      color: #00ff41;
       display: flex;
       flex-direction: column;
+      font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    code, .mono { font-family: var(--mono); }
+
+    /* ===== Header + tab: satu panel kaca yang menempel di atas, konten bergulir di bawahnya ===== */
+    .chrome {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--glass-sheen), var(--glass);
+      backdrop-filter: var(--blur);
+      border-bottom: 1px solid rgba(91, 155, 224, 0.35);
+      box-shadow: var(--glass-hi), 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+
+    /* Header (logo + info stasiun, seperti "Site ID / Chassis ID") */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 16px 4px;
+    }
+
+    .logo {
+      font-size: 19px;
+      font-weight: 700;
+      color: #e9edf0;
+      padding: 3px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      letter-spacing: 0.3px;
+    }
+
+    .logo span { color: var(--accent); }
+
+    .site-info {
+      display: grid;
+      grid-template-columns: auto auto;
+      column-gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .site-info b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+
+    /* Bar tab: tab aktif = kapsul kaca biru (biru tab halaman ELIXS) */
+    .tabs {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 16px 8px;
+    }
+
+    .tab {
+      padding: 4px 18px;
+      font-weight: 600;
+      color: #fff;
+      background: rgba(47, 111, 181, 0.6);
+      border: 1px solid rgba(140, 185, 240, 0.45);
+      border-radius: 999px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    }
+
+    .tab-btn {
+      padding: 3px 14px;
+      font: 600 12px "Segoe UI", system-ui, sans-serif;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--glass-border);
+      border-radius: 999px;
+      box-shadow: var(--glass-hi);
+      cursor: pointer;
+    }
+
+    .tab-btn:hover { border-color: var(--accent); }
+
+    /* ===== Sidebar ===== */
+    .layout { flex: 1; display: flex; }
+
+    .sidebar {
+      width: 225px;
+      flex-shrink: 0;
+      padding: 12px 14px 16px;
+      background: var(--glass-sheen), var(--glass);
+      border-right: 1px solid var(--glass-border);
+    }
+
+    .sidebar h3 {
+      margin: 14px 0 6px;
+      padding-bottom: 3px;
+      font-size: 14px;
+      font-style: italic;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sidebar h3:first-child { margin-top: 0; }
+
+    .side-list { list-style: none; }
+
+    .side-list li { display: flex; gap: 8px; padding: 4px 0 4px 4px; }
+
+    .side-list .name { font-weight: 600; }
+
+    .sub { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+
+    .empty { color: var(--muted); font-style: italic; }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      margin-top: 5px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background: #56606a;
+    }
+
+    .dot.ok { background: var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .dot.fail { background: var(--fail); }
+
+    .pill {
+      display: inline-block;
+      padding: 1px 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--muted);
+    }
+
+    .pill.ok { color: var(--ok); border-color: rgba(63, 185, 80, 0.5); }
+    .pill.fail { color: var(--fail); border-color: rgba(240, 82, 79, 0.55); }
+
+    .sub-label { margin-top: 8px; font-size: 11px; color: var(--muted); }
+
+    .path { font-family: var(--mono); font-size: 11.5px; color: var(--muted); word-break: break-all; }
+
+    /* ===== Konten utama ===== */
+    main { flex: 1; min-width: 0; padding: 14px 18px 18px; }
+
+    .title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    h1 { font-size: 20px; color: var(--accent); }
+
+    /* Tombol = kapsul kaca */
+    .btn {
+      padding: 5px 16px;
+      font: 600 12.5px "Segoe UI", system-ui, sans-serif;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--glass-border);
+      border-radius: 999px;
+      box-shadow: var(--glass-hi);
+      cursor: pointer;
+    }
+
+    .btn:hover:not(:disabled) { border-color: var(--accent); }
+
+    .btn.primary {
+      color: #fff;
+      background: linear-gradient(180deg, rgba(86, 150, 220, 0.9), rgba(47, 111, 181, 0.9));
+      border-color: rgba(140, 185, 240, 0.5);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(47, 111, 181, 0.35);
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Baris status: jawaban sekilas "apakah log aman?" */
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+      padding: 11px 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 6px solid #56606a;
+      border-radius: 12px;
+    }
+
+    .status-icon {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      display: flex;
       align-items: center;
       justify-content: center;
-      overflow-x: hidden;
-      position: relative;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--muted);
     }
 
-    /* Matrix Rain Effect */
-    .background-animation {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      z-index: -1;
-      overflow: hidden;
-      background: #0a0e27;
-    }
+    .status-title { font-size: 15px; font-weight: 700; }
 
-    .matrix-column {
-      position: absolute;
-      top: -100%;
-      font-family: 'Courier New', monospace;
-      font-size: 14px;
-      color: #00ff41;
-      text-shadow: 0 0 8px #00ff41;
-      animation: matrixfall linear infinite;
-      opacity: 0.8;
-      white-space: nowrap;
-    }
+    .status-detail { font-size: 12.5px; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
 
-    @keyframes matrixfall {
-      0% {
-        top: -100%;
-        opacity: 0;
-      }
-      10% {
-        opacity: 0.8;
-      }
-      90% {
-        opacity: 0.8;
-      }
-      100% {
-        top: 100%;
-        opacity: 0;
-      }
-    }
+    .status[data-level="run"] { border-left-color: var(--accent); }
+    .status[data-level="ok"] { border-left-color: var(--ok); }
+    .status[data-level="ok"] .status-icon { color: var(--ok); }
+    .status[data-level="warn"] { border-left-color: var(--warn); background: rgba(224, 165, 38, 0.09); }
+    .status[data-level="warn"] .status-icon,
+    .status[data-level="warn"] .status-title { color: var(--warn); }
+    .status[data-level="fail"] { border-left-color: var(--fail); background: rgba(240, 82, 79, 0.1); }
+    .status[data-level="fail"] .status-icon,
+    .status[data-level="fail"] .status-title { color: var(--fail); }
+    .status[data-level="fail"] .status-detail { color: #e9b7b5; }
 
-    /* Binary Grid Background */
-    .binary-grid {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      z-index: -2;
-      background-image: 
-        linear-gradient(rgba(0, 255, 65, 0.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(0, 255, 65, 0.03) 1px, transparent 1px);
-      background-size: 20px 20px;
-      animation: gridScroll 20s linear infinite;
-    }
-
-    @keyframes gridScroll {
-      0% {
-        transform: translateY(0);
-      }
-      100% {
-        transform: translateY(20px);
-      }
-    }
-
-    /* Glitch Lines */
-    .glitch-line {
-      position: absolute;
-      width: 100%;
-      height: 2px;
-      background: linear-gradient(90deg, 
-        transparent 0%, 
-        rgba(0, 255, 65, 0.5) 50%, 
-        transparent 100%);
-      animation: glitchScan 8s linear infinite;
-      opacity: 0.3;
-    }
-
-    @keyframes glitchScan {
-      0% {
-        top: 0%;
-        opacity: 0;
-      }
-      5% {
-        opacity: 0.3;
-      }
-      95% {
-        opacity: 0.3;
-      }
-      100% {
-        top: 100%;
-        opacity: 0;
-      }
-    }
-
-    /* Floating Code Snippets */
-    .code-snippet {
-      position: absolute;
-      font-family: 'Courier New', monospace;
-      font-size: 11px;
-      color: rgba(0, 255, 65, 0.2);
-      animation: floatCode 15s infinite ease-in-out;
-      pointer-events: none;
-    }
-
-    @keyframes floatCode {
-      0%, 100% {
-        transform: translateY(0) translateX(0) rotate(0deg);
-        opacity: 0;
-      }
-      10% {
-        opacity: 0.3;
-      }
-      50% {
-        transform: translateY(-100px) translateX(50px) rotate(5deg);
-        opacity: 0.2;
-      }
-      90% {
-        opacity: 0.3;
-      }
-      100% {
-        transform: translateY(-200px) translateX(-30px) rotate(-5deg);
-        opacity: 0;
-      }
-    }
-
-    .container {
-      max-width: 800px;
-      width: 100%;
-      background: rgba(30, 30, 50, 0.8);
-      backdrop-filter: blur(10px);
-      border-radius: 20px;
-      padding: 40px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-      border: 1px solid rgba(255, 215, 0, 0.2);
-      animation: slideIn 0.6s ease-out;
-    }
-
-    @keyframes slideIn {
-      from {
-        opacity: 0;
-        transform: translateY(-30px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    h1 {
-      color: #ffd700;
-      text-align: center;
-      margin-bottom: 30px;
-      font-size: 2.5em;
-      text-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
-      animation: glow 2s ease-in-out infinite;
-    }
-
-    @keyframes glow {
-      0%, 100% {
-        text-shadow: 0 0 20px rgba(255, 215, 0, 0.5), 0 0 30px rgba(255, 215, 0, 0.3);
-      }
-      50% {
-        text-shadow: 0 0 30px rgba(255, 215, 0, 0.8), 0 0 50px rgba(255, 215, 0, 0.5);
-      }
-    }
-
-    .status-container {
-      position: relative;
-      padding: 25px;
-      background: rgba(20, 20, 35, 0.7);
-      border-radius: 15px;
-      border: 1px solid rgba(255, 215, 0, 0.15);
-      min-height: 200px;
-    }
-
-    .loading-spinner {
-      display: inline-block;
-      width: 50px;
-      height: 50px;
-      border: 4px solid rgba(255, 215, 0, 0.2);
-      border-top-color: #ffd700;
+    .spinner {
+      width: 20px;
+      height: 20px;
+      border: 3px solid rgba(91, 155, 224, 0.25);
+      border-top-color: var(--accent);
       border-radius: 50%;
-      animation: spin 1s linear infinite;
-      margin: 0 auto;
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
+      animation: spin 0.9s linear infinite; /* satu-satunya animasi, hanya saat download berjalan */
     }
 
-    @keyframes spin {
-      to { transform: translate(-50%, -50%) rotate(360deg); }
-    }
+    @keyframes spin { to { transform: rotate(360deg); } }
 
-    #output {
-      font-family: 'Courier New', monospace;
-      font-size: 14px;
-      line-height: 1.8;
-      white-space: pre-wrap;
-      word-wrap: break-word;
-      color: #e0e0e0;
-      animation: fadeIn 0.5s ease-in;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-
-    .success-icon {
-      display: inline-block;
-      animation: bounceIn 0.6s ease-out;
-    }
-
-    @keyframes bounceIn {
-      0% {
-        transform: scale(0);
-        opacity: 0;
-      }
-      50% {
-        transform: scale(1.2);
-      }
-      100% {
-        transform: scale(1);
-        opacity: 1;
-      }
-    }
-
-    .file-item {
-      padding: 8px 0;
-      border-left: 3px solid #ffd700;
-      padding-left: 15px;
-      margin: 8px 0;
-      animation: slideInLeft 0.4s ease-out backwards;
-    }
-
-    .file-item:nth-child(1) { animation-delay: 0.1s; }
-    .file-item:nth-child(2) { animation-delay: 0.2s; }
-    .file-item:nth-child(3) { animation-delay: 0.3s; }
-
-    @keyframes slideInLeft {
-      from {
-        opacity: 0;
-        transform: translateX(-20px);
-      }
-      to {
-        opacity: 1;
-        transform: translateX(0);
-      }
-    }
-
-    .error-message {
-      color: #ff6b6b;
-      background: rgba(255, 107, 107, 0.1);
-      padding: 15px;
-      border-radius: 10px;
-      border-left: 4px solid #ff6b6b;
-      animation: shake 0.5s ease-in-out;
-    }
-
-    @keyframes shake {
-      0%, 100% { transform: translateX(0); }
-      25% { transform: translateX(-10px); }
-      75% { transform: translateX(10px); }
-    }
-
-    .pulse {
-      animation: pulse 2s ease-in-out infinite;
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.5; }
-    }
-
-    .footer {
-      margin-top: 30px;
-      text-align: center;
-      color: rgba(255, 255, 255, 0.5);
+    .info-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px 12px;
+      margin-bottom: 10px;
       font-size: 12px;
+      color: var(--muted);
     }
+
+    .info-row code { color: var(--text); }
+
+    /* Tabel hasil per unit (konten: solid) */
+    .table-wrap { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; }
+
+    table.grid { width: 100%; border-collapse: collapse; background: var(--panel); }
+
+    .grid th {
+      padding: 6px 10px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .grid th.num, .grid td.num { text-align: right; }
+
+    .grid td { padding: 7px 10px 3px; vertical-align: top; border-top: 1px solid var(--border); }
+
+    .grid td.num { font-family: var(--mono); }
+
+    .grid td.unit { font-weight: 700; white-space: nowrap; }
+
+    .grid th.num { width: 72px; }
+
+    .grid tr.detail td { padding: 0 10px 8px; border-top: none; font-size: 12px; }
+
+    .grid td.empty { padding: 14px 10px; text-align: center; }
+
+    .tag {
+      display: inline-block;
+      padding: 0 8px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid;
+      border-radius: 999px;
+    }
+
+    .tag.ok { color: var(--ok); border-color: rgba(63, 185, 80, 0.5); }
+    .tag.warn { color: var(--warn); border-color: rgba(224, 165, 38, 0.55); }
+    .tag.fail { color: var(--fail); border-color: rgba(240, 82, 79, 0.55); }
+
+    .note { color: var(--warn); }
+    .note.fail { color: var(--fail); }
+
+    /* Kotak log aktivitas, seperti kotak log di halaman ELIXS */
+    .section-label {
+      margin: 14px 0 5px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .logbox {
+      max-height: 180px;
+      overflow-y: auto;
+      padding: 4px 0;
+      font: 12px/1.55 var(--mono);
+      background: #0e1114;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .logbox div { padding: 0 10px; white-space: pre-wrap; word-break: break-word; }
+
+    .logbox div.last { color: #fff; background: var(--accent-strong); }
+
+    /* Banner pembaruan versi */
+    .notice {
+      display: none;
+      margin-bottom: 12px;
+      padding: 10px 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 12px;
+    }
+
+    .notice-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+    .notice-title { font-weight: 700; color: var(--accent); }
+
+    .notice-sub { margin: 2px 0 4px; font-size: 12px; color: var(--muted); }
+
+    .changes { margin: 4px 0 8px 18px; font-size: 12px; line-height: 1.55; }
+
+    .notice-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+    /* Status bar bawah: kaca yang menempel di bawah */
+    .statusbar {
+      position: sticky;
+      bottom: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px 18px;
+      padding: 5px 16px;
+      font-size: 11.5px;
+      color: var(--muted);
+      background: var(--glass);
+      backdrop-filter: var(--blur);
+      border-top: 1px solid var(--glass-border);
+    }
+
+    /* Modal riwayat versi: kaca tebal di atas halaman yang di-blur */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(8, 10, 12, 0.45);
+      backdrop-filter: blur(6px);
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 660px;
+      max-height: 82vh;
+      overflow-y: auto;
+      padding: 16px 20px;
+      background: linear-gradient(160deg, rgba(58, 68, 80, 0.62), rgba(22, 26, 32, 0.82));
+      backdrop-filter: blur(24px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 22px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .modal-title { font-size: 15px; font-weight: 700; color: var(--accent); }
+
+    #cfgText {
+      width: 100%;
+      height: 48vh;
+      padding: 10px 12px;
+      font: 12.5px/1.5 var(--mono);
+      color: var(--text);
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      resize: none;
+      outline: none;
+    }
+
+    #cfgText:focus { border-color: var(--accent); }
+
+    #cfgError { min-height: 18px; margin-top: 8px; font-size: 12px; color: var(--fail); white-space: pre-wrap; }
+
+    .release { margin-bottom: 10px; padding: 10px 12px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--glass-border); border-radius: 12px; }
+
+    .release.current { border-left: 4px solid var(--accent); }
+
+    .release-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+    .release-ver { font-weight: 700; }
+
+    .release-date { font-size: 12px; color: var(--muted); }
   </style>
+  <script>
+    // main.js menambahkan ?material=1 bila jendela memakai Mica (Windows 11)
+    if (new URLSearchParams(location.search).get("material") === "1") document.documentElement.classList.add("material");
+  </script>
 </head>
-<body>
-  <div class="background-animation">
-    <div class="circle"></div>
-    <div class="circle"></div>
-    <div class="circle"></div>
+<body data-state="idle">
+  <div class="chrome">
+    <header class="topbar">
+      <div class="logo">ElectroLog<span>IXS</span></div>
+      <div class="site-info">
+        <span>PC Stasiun:</span> <b id="hdrPc">-</b>
+        <span>Unit ELIXS:</span> <b id="hdrUnits">-</b>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <span class="tab">Download Log</span>
+      <button id="versionBadgeBtn" class="tab-btn" type="button" title="Riwayat versi &amp; pembaruan">v…</button>
+    </nav>
   </div>
 
-  <div class="container">
-    <h1>⚡ ElectroLogIXS</h1>
-    <div class="status-container">
-      <div id="loading" class="loading-spinner"></div>
-      <pre id="output"><span class="pulse">⏳ Sedang login & download...</span></pre>
+  <div class="layout">
+    <aside class="sidebar">
+      <h3>PC Stasiun</h3>
+      <ul id="pcList" class="side-list"><li class="empty">Memuat…</li></ul>
+
+      <h3>Unit ELIXS</h3>
+      <ul id="unitList" class="side-list"><li class="empty">Memuat…</li></ul>
+
+      <h3>Konfigurasi</h3>
+      <span id="authBadge" class="pill">Memeriksa…</span>
+      <div id="lockMeta"></div>
+    </aside>
+
+    <main>
+      <div id="updateBanner" class="notice">
+        <div class="notice-top">
+          <span id="updateBannerTitle" class="notice-title"></span>
+          <span id="updateTransitionPill" class="pill"></span>
+        </div>
+        <div id="updateBannerSub" class="notice-sub"></div>
+        <ul id="updateChangesList" class="changes"></ul>
+        <div class="notice-actions">
+          <button id="openChangelogFromBannerBtn" class="btn" type="button">Semua Riwayat Versi</button>
+          <button id="ackUpdateBtn" class="btn primary" type="button">Mengerti, Tutup</button>
+        </div>
+      </div>
+
+      <div class="title-row">
+        <h1>Status Download Log</h1>
+        <button id="reloadBtn" class="btn primary" type="button">Download Sekarang</button>
+      </div>
+
+      <div id="statusBanner" class="status" data-level="idle">
+        <div id="statusIcon" class="status-icon">…</div>
+        <div>
+          <div id="statusTitle" class="status-title">Memeriksa konfigurasi…</div>
+          <div id="progressText" class="status-detail"></div>
+        </div>
+      </div>
+
+      <div class="info-row">
+        <span>Folder hari ini: <code id="folderText">-</code></span>
+        <span id="nextRunText"></span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th>Unit</th><th>Status</th><th>Jalur</th>
+              <th class="num">System</th><th class="num">Config</th><th class="num">Data</th>
+              <th class="num">GDA V</th><th class="num">GDA NV</th>
+            </tr>
+          </thead>
+          <tbody id="resultBody">
+            <tr><td colspan="8" class="empty">Belum ada download pada sesi ini.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="section-label">Aktivitas download terakhir</div>
+      <div id="activityLog" class="logbox"></div>
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <span id="retentionText">Retensi log lokal: 90 hari</span>
+    <span>Riwayat download: C:\ProgramData\ElectroLogIXS\riwayat</span>
+  </footer>
+
+  <div id="changelogModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span class="modal-title">Riwayat Versi ElectroLogIXS Logger</span>
+        <button id="closeChangelogBtn" class="btn" type="button">Tutup</button>
+      </div>
+      <div id="changelogModalBody"></div>
     </div>
-    <div class="footer">Powered by ElectroLogIXS System</div>
+  </div>
+
+  <div id="cfgModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span class="modal-title">Konfigurasi Alamat IP</span>
+        <span>
+          <button id="cfgCancelBtn" class="btn" type="button">Batal</button>
+          <button id="cfgSaveBtn" class="btn primary" type="button">Simpan</button>
+        </span>
+      </div>
+      <div id="cfgPath" class="notice-sub"></div>
+      <textarea id="cfgText" spellcheck="false" wrap="off"></textarea>
+      <div id="cfgError"></div>
+    </div>
   </div>
 
   <script>
-    // Check if running in Electron environment
-    async function start() {
-      const outputEl = document.getElementById("output");
-      const loadingEl = document.getElementById("loading");
-      
+    const AUTO_DOWNLOAD_MS = 60 * 60 * 1000; // download otomatis tiap 1 jam selama aplikasi terbuka
+    const RETENTION_DAYS = 90;
+    const bridge = window.api; // diekspos oleh preload.js
+    const $ = (id) => document.getElementById(id);
+    const sessionDeletedFolders = new Set();
+    let cachedVersionInfo = null;
+    let autoDownloadTimer = null;
+    let rerunAfterDownload = false; // config disimpan saat download berjalan: ulangi begitu download itu selesai
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    const clock = (d = new Date()) => d.toTimeString().slice(0, 8);
+
+    function setStatus(level, title, detail = "") {
+      $("statusBanner").dataset.level = level;
+      document.body.dataset.state = level;
+      $("statusIcon").innerHTML = level === "run" ? '<div class="spinner"></div>' : { ok: "✓", warn: "!", fail: "✕" }[level] || "…";
+      $("statusTitle").textContent = title;
+      $("progressText").textContent = detail;
+    }
+
+    function addActivity(text) {
+      const log = $("activityLog");
+      const prev = log.querySelector(".last");
+      if (prev) prev.classList.remove("last");
+      const line = document.createElement("div");
+      line.className = "last";
+      line.textContent = `${clock()}  ${text}`;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function renderChangelogModal() {
+      if (!cachedVersionInfo) return;
+      const currentVer = cachedVersionInfo.currentVersion;
+      const releases = cachedVersionInfo.releases.length > 0 ? cachedVersionInfo.releases : [cachedVersionInfo.currentRelease];
+
+      $("changelogModalBody").innerHTML = releases
+        .map((rel) => {
+          const isCurrent = rel.version === currentVer;
+          const items = (rel.changes || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("");
+          return (
+            `<div class="release ${isCurrent ? "current" : ""}">` +
+            `<div class="release-head">` +
+            `<span class="release-ver">v${escapeHtml(rel.version)}${isCurrent ? " (aktif)" : ""} — ${escapeHtml(rel.title || "")}</span>` +
+            `<span class="release-date">${escapeHtml(rel.date || "-")}</span>` +
+            `</div>` +
+            `<ul class="changes">${items}</ul>` +
+            `</div>`
+          );
+        })
+        .join("");
+
+      $("changelogModal").style.display = "flex";
+    }
+
+    async function loadAndRenderVersionInfo() {
       try {
-        // Access ipcRenderer from window object (preload script should expose this)
-        const ipcRenderer = window.require ? window.require("electron").ipcRenderer : window.ipcRenderer;
-        
-        if (!ipcRenderer) {
-          throw new Error("IPC Renderer tidak tersedia. Pastikan preload script sudah dikonfigurasi.");
+        const vInfo = await bridge.getVersionInfo();
+        cachedVersionInfo = vInfo;
+        $("versionBadgeBtn").textContent = `v${vInfo.currentVersion} · Riwayat Versi`;
+        document.title = `ElectroLogIXS Logger v${vInfo.currentVersion}`;
+
+        if (vInfo.showUpdateNotification && vInfo.currentRelease) {
+          $("updateBannerTitle").textContent = vInfo.previousVersion
+            ? `Aplikasi berhasil diperbarui ke v${vInfo.currentVersion}`
+            : `ElectroLogIXS Logger v${vInfo.currentVersion} aktif`;
+          $("updateTransitionPill").textContent = vInfo.previousVersion
+            ? `v${vInfo.previousVersion} → v${vInfo.currentVersion}`
+            : `Rilis v${vInfo.currentVersion}`;
+          $("updateBannerSub").textContent = `${vInfo.currentRelease.title || ""} (${vInfo.currentRelease.date || ""})`;
+          $("updateChangesList").innerHTML = (vInfo.currentRelease.changes || [])
+            .map((item) => `<li>${escapeHtml(item)}</li>`)
+            .join("");
+          $("updateBanner").style.display = "block";
         }
-        
-        const result = await ipcRenderer.invoke("start-download");
-        
-        // Hide loading spinner
-        loadingEl.style.display = 'none';
-        
-        if (result.success) {
-          outputEl.innerHTML = 
-            `<span class="success-icon">✅</span> <strong>Login sukses</strong>\n` +
-            `🍪 <strong>Cookie:</strong> ${result.cookie}\n\n` +
-            `📂 <strong>File tersimpan:</strong>\n` +
-            `<div class="file-item">- ${result.files.system}</div>` +
-            `<div class="file-item">- ${result.files.config}</div>` +
-            `<div class="file-item">- ${result.files.data}</div>`;
-        } else {
-          outputEl.innerHTML = `<div class="error-message">❌ <strong>Error:</strong> ${result.error}</div>`;
-        }
-      } catch (error) {
-        loadingEl.style.display = 'none';
-        outputEl.innerHTML = `<div class="error-message">❌ <strong>Error:</strong> ${error.message || error}</div>`;
+      } catch (err) {
+        console.warn("Gagal memuat info versi:", err);
       }
     }
-    
-    // Wait for DOM to be ready
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', start);
+
+    function recordRetention(retention) {
+      if (retention && Array.isArray(retention.deletedFolders)) {
+        retention.deletedFolders.forEach((f) => sessionDeletedFolders.add(f));
+      }
+    }
+
+    function renderRetention() {
+      const deleted = Array.from(sessionDeletedFolders);
+      $("retentionText").textContent = deleted.length
+        ? `Retensi ${RETENTION_DAYS} hari: ${deleted.length} folder lama dihapus (${deleted.join(", ")})`
+        : `Retensi log lokal: ${RETENTION_DAYS} hari`;
+    }
+
+    function unitLevel(r) {
+      if (!r) return "";
+      if (!r.success) return "fail";
+      return r.usedFailover || r.sessionWarnings.length > 0 ? "warn" : "ok";
+    }
+
+    function renderSidebar(info, unitResults = []) {
+      const pcIps = info.pcIps || [];
+      const units = info.units || [];
+
+      $("pcList").innerHTML = pcIps.length
+        ? pcIps
+            .map(
+              (p) =>
+                `<li><span class="dot ${p.active ? "ok" : "warn"}"></span><div>` +
+                `<div class="name">${p.slot === "IP1" ? "LAN 1 (Utama)" : "LAN 2 (Cadangan)"}</div>` +
+                `<div class="sub">${escapeHtml(p.ip)} · ${p.active ? "aktif" : "tidak aktif"}</div></div></li>`
+            )
+            .join("")
+        : `<li class="empty">Belum diatur</li>`;
+
+      $("unitList").innerHTML = units.length
+        ? units
+            .map((u) => {
+              const level = unitLevel(unitResults.find((r) => r.unitName === u.name));
+              const eps = (u.endpoints || [])
+                .map((e) => `<div class="sub">${e.slotKey === "ip1" ? "LAN 1" : "LAN 2"}: ${escapeHtml(e.hostPort)}</div>`)
+                .join("");
+              return `<li><span class="dot ${level}"></span><div><div class="name">${escapeHtml(u.name)}</div>${eps}</div></li>`;
+            })
+            .join("")
+        : `<li class="empty">Belum ada unit</li>`;
+
+      $("authBadge").textContent = info.authorized ? `✓ Terverifikasi (${units.length} unit)` : "✕ Validasi gagal";
+      $("authBadge").className = `pill ${info.authorized ? "ok" : "fail"}`;
+
+      const detected = (info.detectedLocalIps || []).join(", ") || "tidak ada IPv4 aktif";
+      $("lockMeta").innerHTML =
+        `<div class="sub-label">File config (read-only)</div><div class="path">${escapeHtml(info.source || info.ipSource || "-")}</div>` +
+        `<div class="sub-label">IP kartu jaringan PC ini</div><div class="path">${escapeHtml(detected)}</div>`;
+
+      $("hdrPc").textContent = pcIps.map((p) => p.ip).join(" / ") || "-";
+      $("hdrUnits").textContent = String(units.length);
+    }
+
+    function renderResults(result) {
+      $("folderText").textContent = `Desktop\\Logs\\${result.folderName}`;
+      $("resultBody").innerHTML = result.unitResults
+        .map((u) => {
+          if (!u.success) {
+            return (
+              `<tr><td class="unit">${escapeHtml(u.unitName)}</td><td><span class="tag fail">GAGAL</span></td>` +
+              `<td>-</td>` + `<td class="num">-</td>`.repeat(5) + `</tr>` +
+              `<tr class="detail"><td></td><td colspan="7" class="note fail">${escapeHtml(u.error)}</td></tr>`
+            );
+          }
+          const level = unitLevel(u);
+          const label = u.usedFailover ? "FAILOVER" : level === "warn" ? "PERINGATAN" : "OK";
+          const notes = [u.failoverNote, ...u.sessionWarnings].filter(Boolean);
+          const c = u.lineCounts || {};
+          return (
+            `<tr><td class="unit">${escapeHtml(u.unitName)}</td><td><span class="tag ${level}">${label}</span></td>` +
+            `<td>${escapeHtml(u.routeUsed.slotLabel)}<div class="sub">${escapeHtml(u.routeUsed.pcIp)} → ${escapeHtml(u.routeUsed.elixsHostPort)}</div></td>` +
+            ["system", "config", "data", "gda_vital", "gda_nonvital"].map((k) => `<td class="num">${c[k] ?? "-"}</td>`).join("") + `</tr>` +
+            `<tr class="detail"><td></td><td colspan="7">` +
+            notes.map((n) => `<div class="note">${escapeHtml(n)}</div>`).join("") +
+            `<div class="path">${escapeHtml(u.unitLogsDir)}\\ (${Object.keys(c).map((k) => `${k}.log`).join(" · ")})</div></td></tr>`
+          );
+        })
+        .join("");
+    }
+
+    function summarize(result) {
+      const total = result.totalUnits;
+      const failed = result.unitResults.filter((u) => !u.success).map((u) => u.unitName);
+      const warned = result.unitResults.filter((u) => unitLevel(u) === "warn").map((u) => u.unitName);
+      const at = `Download terakhir ${clock()}`;
+      if (failed.length === total) return ["fail", `Semua unit gagal diunduh (0/${total})`, `${at} — detail di tabel. Dicoba lagi otomatis pada jadwal berikutnya.`];
+      if (failed.length > 0) return ["fail", `${failed.length} dari ${total} unit gagal: ${failed.join(", ")}`, `${at} — detail di tabel.`];
+      if (warned.length > 0) return ["warn", `Semua unit berhasil (${total}/${total}), dengan peringatan`, `${at} — periksa catatan ${warned.join(", ")} di tabel.`];
+      return ["ok", `Semua unit OK (${total}/${total})`, at];
+    }
+
+    async function openConfigEditor() {
+      const modal = $("cfgModal");
+      if (modal.style.display === "flex") return; // sudah terbuka: jangan timpa isi yang sedang diedit
+      const cfg = await bridge.readConfig();
+      $("cfgPath").textContent = cfg.path;
+      $("cfgText").value = cfg.content;
+      $("cfgError").textContent = "";
+      modal.style.display = "flex";
+      $("cfgText").focus();
+    }
+
+    async function saveConfigEditor() {
+      const saveBtn = $("cfgSaveBtn");
+      saveBtn.disabled = true;
+      $("cfgError").textContent = "";
+      try {
+        const result = await bridge.saveConfig($("cfgText").value);
+        if (!result.success) {
+          $("cfgError").textContent = result.error;
+          return;
+        }
+        $("cfgModal").style.display = "none";
+        // Konfigurasi baru langsung dipakai. Download yang sedang berjalan masih memakai config lama,
+        // jadi segarkan panel sekarang dan ulangi download begitu yang berjalan itu selesai.
+        if ($("reloadBtn").disabled) {
+          rerunAfterDownload = true;
+          renderSidebar(await bridge.getIpConfig());
+        } else {
+          checkAndDownload();
+        }
+      } catch (error) {
+        $("cfgError").textContent = error.message || String(error);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    }
+
+    async function checkAndDownload() {
+      const reloadBtn = $("reloadBtn");
+      if (reloadBtn.disabled) return; // download lain sedang berjalan; finally-nya yang menjadwalkan run berikutnya
+      reloadBtn.disabled = true;
+      $("activityLog").innerHTML = "";
+      setStatus("run", "Sedang mengunduh log…", "Memvalidasi config.ini & kartu jaringan PC…");
+      addActivity("Mulai: validasi config.ini & kartu jaringan PC");
+
+      let unsubscribeProgress = null;
+      try {
+        unsubscribeProgress = bridge.onDownloadProgress((p) => {
+          if (p && p.message) {
+            $("progressText").textContent = p.message;
+            addActivity(p.message);
+          }
+        });
+
+        const ipConfig = await bridge.getIpConfig();
+        recordRetention(ipConfig.retention);
+        renderSidebar(ipConfig);
+
+        // Tetap panggil startDownload walau validasi gagal: main process yang menampilkan notifikasi OS
+        const result = await bridge.startDownload();
+        recordRetention(result.retention);
+
+        if (!result.authorized) {
+          setStatus("fail", "Validasi gagal — download tidak dijalankan", result.error);
+          addActivity(`Validasi gagal: ${result.error.split("\n")[0]}`);
+          $("resultBody").innerHTML = `<tr><td colspan="8" class="empty">Tidak ada download. Perbaiki konfigurasi / jaringan terlebih dahulu.</td></tr>`;
+          return;
+        }
+
+        renderSidebar(ipConfig, result.unitResults);
+        renderResults(result);
+        const [level, title, detail] = summarize(result);
+        setStatus(level, title, detail);
+        addActivity(`Selesai: ${result.successCount} dari ${result.totalUnits} unit berhasil`);
+      } catch (error) {
+        setStatus("fail", "Error aplikasi", error.message || String(error));
+        addActivity(`Error: ${error.message || error}`);
+      } finally {
+        if (unsubscribeProgress) unsubscribeProgress();
+        reloadBtn.disabled = false;
+        renderRetention();
+        clearTimeout(autoDownloadTimer);
+        autoDownloadTimer = setTimeout(checkAndDownload, rerunAfterDownload ? 0 : AUTO_DOWNLOAD_MS);
+        rerunAfterDownload = false;
+        $("nextRunText").textContent = `Download otomatis berikutnya: ${clock(new Date(Date.now() + AUTO_DOWNLOAD_MS)).slice(0, 5)} WIB`;
+      }
+    }
+
+    function init() {
+      const changelogModal = $("changelogModal");
+      $("reloadBtn").addEventListener("click", checkAndDownload);
+      $("versionBadgeBtn").addEventListener("click", renderChangelogModal);
+      $("openChangelogFromBannerBtn").addEventListener("click", renderChangelogModal);
+      $("closeChangelogBtn").addEventListener("click", () => {
+        changelogModal.style.display = "none";
+      });
+      changelogModal.addEventListener("click", (e) => {
+        if (e.target === changelogModal) changelogModal.style.display = "none";
+      });
+      $("ackUpdateBtn").addEventListener("click", async () => {
+        try {
+          await bridge.acknowledgeUpdate();
+        } catch (_) {}
+        $("updateBanner").style.display = "none";
+      });
+      $("cfgCancelBtn").addEventListener("click", () => {
+        $("cfgModal").style.display = "none";
+      });
+      $("cfgSaveBtn").addEventListener("click", saveConfigEditor);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "F6") {
+          e.preventDefault();
+          openConfigEditor();
+        } else if (e.key === "Escape") {
+          $("cfgModal").style.display = "none";
+        }
+      });
+
+      loadAndRenderVersionInfo();
+      checkAndDownload();
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", init);
     } else {
-      start();
+      init();
     }
   </script>
 </body>
