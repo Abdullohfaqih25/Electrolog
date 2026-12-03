@@ -283,6 +283,17 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
     const y = read(yFile);
     assert(y.includes("YDAY2       =T") && !y.includes("VO2") && !y.includes("of 3"), JSON.stringify(y));
   });
+  await test("progres: 5 langkah per unit masuk log aktivitas; persen Data Log dari 'Page X of Y' hanya di baris progres", async () => {
+    const ev = [];
+    await handlers["start-download"]({ sender: { isDestroyed: () => false, send: (_c, p) => ev.push(p) } });
+    const steps = ev.filter((p) => !p.live).map((p) => p.message).join("\n");
+    assert([1, 2, 3, 4, 5].every((n) => steps.includes(`Langkah ${n}/5`)), steps);
+    assert(steps.includes("Terhubung melalui LAN 1 (Utama) (127.0.1.1 → 127.0.1.2:") && steps.includes("GDA Vital tersimpan (2 record"), steps);
+    const data = ev.filter((p) => p.live && p.message.includes("Data Log"));
+    assert(data.slice(0, 3).map((p) => p.percent).join() === "33,67,100" && data[1].message.includes("halaman 2 dari 3 (67%)"),
+      JSON.stringify(data));
+    assert(ev.filter((p) => p.live && p.message.includes("System Log")).every((p) => p.percent === undefined), "persen tanpa 'Page X of Y'");
+  });
   await test("E2E: nomor halaman bergeser di tengah download -> log tetap lengkap, tanpa halaman ganda", async () => {
     reset();
     d.server.close();
@@ -352,7 +363,9 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
   await test("E2E failover: LAN1 gagal -> LAN2 sukses, tanpa notifikasi gagal", async () => {
     toasts.length = 0;
     const u = (await run()).unitResults[0];
-    assert(u.success && u.usedFailover && u.routeUsed.slotKey === "ip2", JSON.stringify(u));
+    // Bukan peringatan di layar (sessionWarnings kosong); alasan LAN 1 gagal tetap tercatat di riwayat CSV
+    assert(u.success && u.routeUsed.slotKey === "ip2" && u.sessionWarnings.length === 0, JSON.stringify(u));
+    assert(/;LAN 2 \(Cadangan\);.*;Jalur utama gagal \(LAN 1 .*ECONNREFUSED/.test(lastHistoryRow()), lastHistoryRow());
     assert(toasts.length === 0, JSON.stringify(toasts));
   });
   await test("E2E: daftar adaptor Windows error (banyak adaptor) -> tetap download, tidak 'Error aplikasi'", async () => {
@@ -369,13 +382,13 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
     fs.writeFileSync(path.join(DIRS.app, "config.ini"),
       `[PC]\nip1 = 192.0.2.10\nip2 = 127.0.2.1\n[ELIXS1]\nname = Unit A\nip1 = 192.0.2.8:${d.port}\nip2 = 127.0.2.2:${d.port}\n`);
     const u = (await run()).unitResults[0];
-    assert(u.success && u.routeUsed.slotKey === "ip2" && /LAN 1 pada PC sedang tidak aktif/.test(u.failoverNote), JSON.stringify(u));
+    assert(u.success && u.routeUsed.slotKey === "ip2" && !u.failoverNote && !u.sessionWarnings.length, JSON.stringify(u));
   });
   await test("E2E: IP1 PC terdaftar di Windows tapi tak bisa dipakai (kabel dicabut) -> LAN 2", async () => {
     fakeNics = [nic("192.0.2.10"), nic("127.0.2.1")];
     const u = (await run()).unitResults[0];
     fakeNics = [nic("127.0.1.1"), nic("127.0.2.1")];
-    assert(u.success && u.routeUsed.slotKey === "ip2" && /LAN 1 pada PC sedang tidak aktif/.test(u.failoverNote), JSON.stringify(u));
+    assert(u.success && u.routeUsed.slotKey === "ip2" && !u.failoverNote && !u.sessionWarnings.length, JSON.stringify(u));
   });
   d.server.close();
 
@@ -401,6 +414,14 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
     assert(text.split("sep=;").length === 2, "header ditulis lebih dari sekali");
     assert(rows.every((r) => r.split(";").length === 10), "jumlah kolom tidak konsisten");
     assert(/^[\x20-\x7E\r\n]*$/.test(text), "ada karakter non-ASCII");
+  });
+  await test("terbuka dari Startup (--autostart): download pertama ditunda 5 menit; dibuka manual: langsung", () => {
+    const delay = () => handlers["get-first-run-delay"]();
+    assert(delay() === 0, `dibuka manual tetapi ditunda ${delay()} ms`);
+    M.process.argv.push("--autostart");
+    try {
+      assert(delay() === 300000, `--autostart -> ${delay()} ms, harusnya 300000`);
+    } finally { M.process.argv.pop(); }
   });
 
   fs.rmSync(SCRATCH, { recursive: true, force: true });

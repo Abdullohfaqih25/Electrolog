@@ -24,4 +24,13 @@
     ExecWait '"$INSTDIR\ElectroLogIXS.exe" --no-sandbox --migrate-config "$TEMP\electrolog_config_backup.ini" "$INSTDIR\config.ini"'
     Delete "$TEMP\electrolog_config_backup.ini"
   no_cfg_restore:
+
+  ; Jalan otomatis setelah login Windows (folder Startup semua akun, karena instalasi perMachine), agar download
+  ; per jam tidak berhenti setelah PC restart. Dibuat ulang tiap upgrade karena uninstaller versi lama menghapusnya.
+  ; --autostart: download pertama ditunda agar switch & ELIXS yang ikut menyala sempat siap (main.js)
+  CreateShortCut "$SMSTARTUP\ElectroLogIXS.lnk" "$INSTDIR\ElectroLogIXS.exe" "--autostart"
+!macroend
+
+!macro customUnInstall
+  Delete "$SMSTARTUP\ElectroLogIXS.lnk"
 !macroend

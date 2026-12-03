@@ -12,4 +12,5 @@ contextBridge.exposeInMainWorld("api", {
   },
   readConfig: () => ipcRenderer.invoke("read-config"),
   saveConfig: (content) => ipcRenderer.invoke("save-config", content),
+  getFirstRunDelay: () => ipcRenderer.invoke("get-first-run-delay"),
 });

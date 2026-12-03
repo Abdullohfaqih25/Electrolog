@@ -829,9 +829,19 @@ function wasWrittenBefore(filePath, date) {
   }
 }
 
+// Urutan langkah download per unit, untuk teks progres "Langkah 3/5: membaca Data Log"
+const STEP_LABELS = { system: "System Log", config: "Config Log", data: "Data Log", gda_vital: "GDA Vital", gda_nonvital: "GDA Non-Vital" };
+const stepText = (name, verb) =>
+  `Langkah ${Object.keys(STEP_LABELS).indexOf(name) + 1}/${Object.keys(STEP_LABELS).length}: ${verb} ${STEP_LABELS[name]}`;
+const percentOf = (done, total) => (total > 0 ? Math.min(100, Math.round((done / total) * 100)) : undefined);
+const kb = (bytes) => `${Math.round(bytes / 1024)} KB`;
+
 // === Download 1 jenis log pada rute & subfolder unit spesifik (dengan proteksi Session Kick) ===
 // targets: [{ prefix: "MM-DD-YY", dir }] — elemen pertama = hari ini, opsional kedua = kemarin
-async function downloadUnitLogType(baseUrl, localPcIp, sessionState, type, targets, onSessionNotice) {
+// report(teks, persen, live): live = hanya memperbarui baris progres, tidak masuk log aktivitas
+async function downloadUnitLogType(baseUrl, localPcIp, sessionState, type, targets, report = () => {}) {
+  const step = stepText(type, "membaca");
+  report(`${step}…`);
   const http = createBoundHttpClient(baseUrl, localPcIp, 10000);
   const map = {
     system: { path: "/diagnostics_system_log.html", kind: "errlog" },
@@ -864,9 +874,7 @@ async function downloadUnitLogType(baseUrl, localPcIp, sessionState, type, targe
 
       const warnMsg = `Sesi terputus pada ${type}.log halaman ${page}, mencoba login ulang (${reloginAttempts}/${MAX_RELOGIN_ATTEMPTS})...`;
       console.warn(`⚠️ ${warnMsg}`);
-      if (typeof onSessionNotice === "function") {
-        onSessionNotice(warnMsg);
-      }
+      report(`⚠️ ${warnMsg}`);
 
       await delayMs(700);
       sessionState.cookie = await doLoginOnRoute(baseUrl, localPcIp);
@@ -876,6 +884,11 @@ async function downloadUnitLogType(baseUrl, localPcIp, sessionState, type, targe
       // Ulangi halaman (page) yang sama tanpa menaikkan nomor page agar tidak ada halaman terlewat
       continue;
     }
+
+    // Nomor halaman dari perangkat ("Page 12 of 92"); bila tidak ada, cukup nomor halaman tanpa persen
+    const of = html.match(/Page\s+(\d+)\s+of\s+(\d+)/i);
+    const pct = of ? percentOf(Number(of[1]), Number(of[2])) : undefined;
+    report(of ? `${step} — halaman ${of[1]} dari ${of[2]} (${pct}%)` : `${step} — halaman ${page}`, pct, true);
 
     const match = html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i);
     if (!match) break;
@@ -938,6 +951,7 @@ async function downloadUnitLogType(baseUrl, localPcIp, sessionState, type, targe
     return { file: filePath, count: collected[i].count };
   });
 
+  report(`${STEP_LABELS[type]} tersimpan (${saved[0].count} baris)`);
   return saved[0]; // file hari ini + jumlah baris log di dalamnya
 }
 
@@ -962,15 +976,22 @@ function countGdaRecords(text) {
 }
 
 // Gagal GDA hanya menjadi peringatan: system/config/data log unit ini sudah tersimpan
-async function downloadGdaLogs(baseUrl, localPcIp, sessionState, dir) {
+async function downloadGdaLogs(baseUrl, localPcIp, sessionState, dir, report = () => {}) {
   // ponytail: batas 2 menit tanpa data dari perangkat; naikkan bila GDA lapangan sangat besar dan perangkat lama menyiapkannya
   const http = createBoundHttpClient(baseUrl, localPcIp, 120000);
   const counts = {};
   for (const [name, url] of Object.entries(GDA_FILES)) {
+    const step = stepText(name, "mengunduh");
+    report(`${step}…`);
+    // Persen hanya bila perangkat mengirim ukuran file (Content-Length); selain itu jumlah KB yang sudah diterima
+    const onDownloadProgress = ({ loaded, total }) => {
+      const pct = percentOf(loaded, total);
+      report(`${step} — ${kb(loaded)}${pct === undefined ? "" : ` dari ${kb(total)} (${pct}%)`}`, pct, true);
+    };
     try {
       let data;
       for (let attempt = 0; ; attempt++) {
-        const res = await http.get(url, { headers: { Cookie: sessionState.cookie }, responseType: "arraybuffer" });
+        const res = await http.get(url, { headers: { Cookie: sessionState.cookie }, responseType: "arraybuffer", onDownloadProgress });
         data = Buffer.from(res.data);
         if (!isRedirectedToLoginPage(res, data.toString("latin1"))) break;
         if (attempt === MAX_RELOGIN_ATTEMPTS) throw new Error("sesi login terputus berulang kali");
@@ -998,8 +1019,11 @@ async function downloadGdaLogs(baseUrl, localPcIp, sessionState, dir) {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(file, data);
       counts[name] = records;
+      report(`${STEP_LABELS[name]} tersimpan (${records} record, ${kb(data.length)})`);
     } catch (err) {
-      sessionState.warnings.push(`${name}.log tidak diunduh (${err.message}); dicoba lagi pada jadwal berikutnya.`);
+      const msg = `${name}.log tidak diunduh (${err.message}); dicoba lagi pada jadwal berikutnya.`;
+      sessionState.warnings.push(msg);
+      report(msg);
     }
   }
   return counts;
@@ -1025,67 +1049,41 @@ async function downloadSingleElixsUnit(unit, dates, sendProgress, unitPos, total
       unitName: unit.name,
       folderTag: unit.folderTag,
       success: false,
-      usedFailover: false,
       error: `Tidak ada kartu jaringan PC yang aktif untuk subnet ${unit.name} (periksa koneksi kabel LAN 1 / LAN 2).`,
       attemptErrors,
     };
   }
 
-  for (let rIdx = 0; rIdx < unit.candidateRoutes.length; rIdx++) {
-    const route = unit.candidateRoutes[rIdx];
-    const isFailover = rIdx > 0 || route.slotKey === "ip2";
-    const baseUrl = `http://${route.elixsHostPort}`;
+  // live = hanya memperbarui baris progres (per halaman / per KB), tidak masuk log aktivitas
+  const report = (message, percent, live = false) =>
+    sendProgress({ message: `[${unitPos}/${totalUnits}] ${unit.name} · ${message}`, percent, live });
 
-    sendProgress({
-      unitPos,
-      totalUnits,
-      unitName: unit.name,
-      routeLabel: route.slotLabel,
-      pcIp: route.pcIp,
-      elixsIp: route.elixsHostPort,
-      isFailover,
-      message:
-        `[${unitPos}/${totalUnits}] Menghubungi ${unit.name} melalui ${route.slotLabel} ` +
-        `(${route.pcIp} ━━▶ ${route.elixsHostPort})...`,
-    });
+  for (const route of unit.candidateRoutes) {
+    const baseUrl = `http://${route.elixsHostPort}`;
+    const via = `${route.slotLabel} (${route.pcIp} → ${route.elixsHostPort})`;
+    report(`Menghubungi melalui ${via}…`);
 
     try {
-      const initialCookie = await doLoginOnRoute(baseUrl, route.pcIp);
-      const sessionState = { cookie: initialCookie, warnings: [] };
-      const notifyRelogin = (noticeText) => {
-        sendProgress({
-          unitPos,
-          totalUnits,
-          unitName: unit.name,
-          routeLabel: route.slotLabel,
-          pcIp: route.pcIp,
-          elixsIp: route.elixsHostPort,
-          isFailover,
-          message: `[${unitPos}/${totalUnits}] ⚠️ ${unit.name}: ${noticeText}`,
-        });
-      };
+      const sessionState = { cookie: await doLoginOnRoute(baseUrl, route.pcIp), warnings: [] };
+      report(`Terhubung melalui ${via}`);
 
       const files = {};
       const lineCounts = {};
       for (const type of ["system", "config", "data"]) {
-        const saved = await downloadUnitLogType(baseUrl, route.pcIp, sessionState, type, targetsFor(type), notifyRelogin);
+        const saved = await downloadUnitLogType(baseUrl, route.pcIp, sessionState, type, targetsFor(type), report);
         files[type] = saved.file;
         lineCounts[type] = saved.count;
       }
       // GDA paling akhir: transfer file besar bisa membuat web perangkat tidak aktif beberapa menit
-      Object.assign(lineCounts, await downloadGdaLogs(baseUrl, route.pcIp, sessionState, unitLogsDir));
+      Object.assign(lineCounts, await downloadGdaLogs(baseUrl, route.pcIp, sessionState, unitLogsDir, report));
 
       return {
         unitName: unit.name,
         folderTag: unit.folderTag,
         success: true,
-        usedFailover: isFailover,
-        failoverNote:
-          attemptErrors.length > 0
-            ? `Failover aktif karena jalur utama gagal (${attemptErrors[0]})`
-            : isFailover
-            ? "Menggunakan jalur cadangan LAN 2 (LAN 1 pada PC sedang tidak aktif)"
-            : null,
+        // Memakai LAN 2 bukan peringatan; jalur yang dipakai tampil di kolom Jalur. Hanya bila LAN 1 dicoba lalu gagal,
+        // alasannya dicatat di riwayat CSV.
+        failoverNote: attemptErrors.length > 0 ? `Jalur utama gagal (${attemptErrors[0]})` : null,
         sessionWarnings: sessionState.warnings,
         routeUsed: route,
         cookie: sessionState.cookie,
@@ -1097,6 +1095,7 @@ async function downloadSingleElixsUnit(unit, dates, sendProgress, unitPos, total
       const errMsg = `${route.slotLabel} (${route.pcIp} -> ${route.elixsHostPort}): ${err.message}`;
       attemptErrors.push(errMsg);
       console.warn(`⚠️ Gagal pada ${unit.name} ${errMsg}`);
+      report(`${route.slotLabel} gagal: ${err.message}`);
     }
   }
 
@@ -1104,7 +1103,6 @@ async function downloadSingleElixsUnit(unit, dates, sendProgress, unitPos, total
     unitName: unit.name,
     folderTag: unit.folderTag,
     success: false,
-    usedFailover: unit.candidateRoutes.length > 1,
     error: attemptErrors.join(" | "),
     attemptErrors,
   };
@@ -1129,6 +1127,12 @@ ipcMain.handle("get-ip-config", async () => {
   const accessCheck = await validateAccessAndResolveConfig();
   return { ...accessCheck, retention };
 });
+
+// Dibuka otomatis dari Startup (--autostart, lihat installer.nsh): switch & ELIXS bisa sedang ikut menyala bersama PC
+// (mis. setelah listrik padam). Bukan uptime Windows: Fast Startup tidak me-reset uptime saat PC dinyalakan.
+// ponytail: tunda tetap 5 menit; naikkan bila ELIXS di lapangan butuh waktu boot lebih lama.
+const AUTOSTART_DELAY_MS = 5 * 60 * 1000;
+ipcMain.handle("get-first-run-delay", () => (process.argv.includes("--autostart") ? AUTOSTART_DELAY_MS : 0));
 
 // === IPC: Editor config.ini di dalam aplikasi (config dibaca ulang tiap siklus download, jadi tanpa restart) ===
 ipcMain.handle("read-config", () => {

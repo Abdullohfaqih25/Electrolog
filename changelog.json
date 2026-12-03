@@ -1,6 +1,27 @@
 {
   "releases": [
     {
+      "version": "1.1.5",
+      "date": "2026-12-03",
+      "title": "Progres Download per Langkah & Tampilan Jalur LAN",
+      "changes": [
+        "Proses download kini ditampilkan per langkah beserta persentasenya: Langkah 1/5 System Log, 2/5 Config Log, 3/5 Data Log, 4/5 GDA Vital, 5/5 GDA Non-Vital. Data Log menampilkan halaman yang sedang dibaca (contoh: halaman 120 dari 562, 21%) dan file GDA menampilkan KB yang sudah diterima, disertai bar progres.",
+        "Log aktivitas mencatat jalur IP yang terhubung dan setiap langkah yang selesai beserta jumlah baris atau record, sehingga teknisi tahu sampai mana proses berjalan dan di langkah mana bila terjadi kegagalan.",
+        "Memakai jalur LAN 2 tidak lagi ditandai peringatan (tanda seru dan tulisan kuning). Jalur yang terhubung cukup ditampilkan di kolom Jalur, contoh: LAN 2 (Cadangan) 172.17.5.5 → 172.17.5.12. Bila LAN 1 sempat dicoba lalu gagal, alasannya tetap tercatat di log aktivitas dan riwayat download."
+      ]
+    },
+    {
+      "version": "1.1.4",
+      "date": "2026-12-02",
+      "title": "Aplikasi Berjalan Otomatis Setelah Login Windows",
+      "changes": [
+        "Aplikasi kini terbuka otomatis setiap kali akun Windows login, sehingga download per jam tetap berjalan setelah PC restart (misalnya listrik padam atau Windows Update) tanpa perlu dibuka manual.",
+        "Berlaku untuk semua akun Windows di PC. Bila aplikasi di-uninstall, jalan otomatis ini ikut dihapus.",
+        "Saat terbuka otomatis setelah login, download pertama ditunda 5 menit agar jaringan dan ELIXS yang ikut menyala (misalnya setelah listrik padam) sempat siap, sehingga tidak muncul peringatan gagal palsu. Tombol Download Sekarang tetap bisa dipakai untuk memulai lebih awal. Bila aplikasi dibuka manual, download langsung berjalan seperti biasa.",
+        "Catatan: aplikasi baru berjalan setelah ada akun yang login. Agar PC yang restart sendiri tidak berhenti di layar login, aktifkan login otomatis Windows pada PC stasiun."
+      ]
+    },
+    {
       "version": "1.1.3",
       "date": "2026-12-02",
       "title": "Download Otomatis GDA Data Log (Vital & Non-Vital)",

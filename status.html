@@ -247,6 +247,13 @@
 
     .status-detail { font-size: 12.5px; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
 
+    .status-body { flex: 1; min-width: 0; }
+
+    /* Persen langkah yang sedang berjalan (halaman log / KB file GDA) */
+    .bar { height: 5px; margin-top: 6px; overflow: hidden; background: rgba(255, 255, 255, 0.08); border-radius: 999px; }
+
+    .bar > div { height: 100%; width: 0; background: var(--accent); }
+
     .status[data-level="run"] { border-left-color: var(--accent); }
     .status[data-level="ok"] { border-left-color: var(--ok); }
     .status[data-level="ok"] .status-icon { color: var(--ok); }
@@ -507,9 +514,10 @@
 
       <div id="statusBanner" class="status" data-level="idle">
         <div id="statusIcon" class="status-icon">…</div>
-        <div>
+        <div class="status-body">
           <div id="statusTitle" class="status-title">Memeriksa konfigurasi…</div>
           <div id="progressText" class="status-detail"></div>
+          <div id="progressBar" class="bar" hidden><div id="progressFill"></div></div>
         </div>
       </div>
 
@@ -595,6 +603,12 @@
       $("statusIcon").innerHTML = level === "run" ? '<div class="spinner"></div>' : { ok: "✓", warn: "!", fail: "✕" }[level] || "…";
       $("statusTitle").textContent = title;
       $("progressText").textContent = detail;
+      setPercent(undefined);
+    }
+
+    function setPercent(percent) {
+      $("progressBar").hidden = percent === undefined || percent === null;
+      $("progressFill").style.width = `${percent || 0}%`;
     }
 
     function addActivity(text) {
@@ -673,7 +687,7 @@
     function unitLevel(r) {
       if (!r) return "";
       if (!r.success) return "fail";
-      return r.usedFailover || r.sessionWarnings.length > 0 ? "warn" : "ok";
+      return r.sessionWarnings.length > 0 ? "warn" : "ok"; // memakai LAN 2 bukan peringatan
     }
 
     function renderSidebar(info, unitResults = []) {
@@ -684,7 +698,7 @@
         ? pcIps
             .map(
               (p) =>
-                `<li><span class="dot ${p.active ? "ok" : "warn"}"></span><div>` +
+                `<li><span class="dot ${p.active ? "ok" : ""}"></span><div>` +
                 `<div class="name">${p.slot === "IP1" ? "LAN 1 (Utama)" : "LAN 2 (Cadangan)"}</div>` +
                 `<div class="sub">${escapeHtml(p.ip)} · ${p.active ? "aktif" : "tidak aktif"}</div></div></li>`
             )
@@ -727,8 +741,8 @@
             );
           }
           const level = unitLevel(u);
-          const label = u.usedFailover ? "FAILOVER" : level === "warn" ? "PERINGATAN" : "OK";
-          const notes = [u.failoverNote, ...u.sessionWarnings].filter(Boolean);
+          const label = level === "warn" ? "PERINGATAN" : "OK";
+          const notes = u.sessionWarnings;
           const c = u.lineCounts || {};
           return (
             `<tr><td class="unit">${escapeHtml(u.unitName)}</td><td><span class="tag ${level}">${label}</span></td>` +
@@ -800,11 +814,12 @@
 
       let unsubscribeProgress = null;
       try {
+        // Baris progres + bar selalu menampilkan posisi terbaru; log aktivitas hanya per langkah (bukan per halaman)
         unsubscribeProgress = bridge.onDownloadProgress((p) => {
-          if (p && p.message) {
-            $("progressText").textContent = p.message;
-            addActivity(p.message);
-          }
+          if (!p || !p.message) return;
+          $("progressText").textContent = p.message;
+          setPercent(p.percent);
+          if (!p.live) addActivity(p.message);
         });
 
         const ipConfig = await bridge.getIpConfig();
@@ -872,7 +887,25 @@
       });
 
       loadAndRenderVersionInfo();
-      checkAndDownload();
+      // Terbuka otomatis saat login Windows: tunggu jaringan & ELIXS siap, daripada gagal ("Akses Ditolak") lalu menunggu 1 jam.
+      // Tombol Download Sekarang tetap bisa memulai lebih awal (finally-nya membatalkan timer ini).
+      bridge.getFirstRunDelay().then((wait) => {
+        if (!wait) return checkAndDownload();
+        const at = clock(new Date(Date.now() + wait)).slice(0, 5);
+        setStatus("idle", "Menunggu jaringan siap…", `Aplikasi terbuka otomatis setelah login Windows. Download pertama dimulai otomatis pukul ${at} WIB.`);
+        $("nextRunText").textContent = `Download otomatis berikutnya: ${at} WIB`;
+        autoDownloadTimer = setTimeout(checkAndDownload, wait);
+        // Panel kiri diisi selama menunggu. "Validasi gagal" belum final di sini: jaringan mungkin belum siap.
+        bridge.getIpConfig().then((cfg) => {
+          recordRetention(cfg.retention);
+          renderRetention();
+          renderSidebar(cfg);
+          if (!cfg.authorized) {
+            $("authBadge").textContent = "Menunggu jaringan…";
+            $("authBadge").className = "pill";
+          }
+        }, () => {});
+      }, checkAndDownload);
     }
 
     if (document.readyState === "loading") {

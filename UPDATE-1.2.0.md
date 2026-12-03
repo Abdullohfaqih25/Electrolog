@@ -1,6 +1,6 @@
 # Update 1.2.0 — Tab "Laporan Log" (pengganti Report.exe)
 
-> **Status: DITUNDA** (disimpan 2026-12-01). Kode aplikasi sudah dikembalikan ke 1.1.0 lalu diperbarui ke **1.1.3** (perbaikan failover Dual-LAN, nilai variabel Data Log, dan download GDA Data Log). Patch di bawah berbasis 1.1.3.
+> **Status: DITUNDA** (disimpan 2026-12-01). Kode aplikasi sudah dikembalikan ke 1.1.0 lalu diperbarui ke **1.1.5** (perbaikan failover Dual-LAN, nilai variabel Data Log, download GDA Data Log, jalan otomatis setelah login Windows, dan progres download per langkah). Patch di bawah berbasis 1.1.5.
 > Seluruh perubahan 1.2.0 tersimpan utuh sebagai patch di bagian paling bawah file ini,
 > dan bisa diterapkan ulang kapan saja (lihat [Cara menerapkan ulang](#cara-menerapkan-ulang)).
 
@@ -38,7 +38,7 @@
 | `package.json` | Versi `1.2.0`; `extraFiles` ditambah dua file `log_change_to_*.txt` |
 | `changelog.json` | Entri rilis 1.2.0 |
 | `build/installer.nsh` | Backup daftar `log_change_to_*.txt` lama di `customInit`, lalu dikembalikan di `customInstall` |
-| `test/main.test.js` | 5 test baru (total 35) |
+| `test/main.test.js` | 5 test baru (total 37) |
 | `log_change_to_0.txt`, `log_change_to_1.txt` | **Tidak ada di patch.** Salin dari `E:\PROJECT\REPORT\` (isinya identik, dicek dengan `cmp`) |
 
 ## Cara menerapkan ulang
@@ -51,7 +51,7 @@ Jalankan dari folder proyek `E:\PROJECT\2025 logger elixs\Electrolog`.
    $md = [IO.File]::ReadAllText("$PWD\UPDATE-1.2.0.md"); [IO.File]::WriteAllText("$env:TEMP\v120.patch", [regex]::Match($md, '(?s)```diff\r?\n(.*?)```').Groups[1].Value); git -c core.autocrlf=false apply --verbose "$env:TEMP\v120.patch"
    ```
 
-   - Jika kode sudah berubah setelah 1.1.3 dan `git apply` menolak, pakai `git -c core.autocrlf=false apply --reject "$env:TEMP\v120.patch"`.
+   - Jika kode sudah berubah setelah 1.1.5 dan `git apply` menolak, pakai `git -c core.autocrlf=false apply --reject "$env:TEMP\v120.patch"`.
    - Bagian yang bentrok akan ditulis ke file `*.rej` untuk digabung manual.
 
 2. Salin daftar kejadian 1/0:
@@ -61,7 +61,7 @@ Jalankan dari folder proyek `E:\PROJECT\2025 logger elixs\Electrolog`.
    ```
 
 3. Ubah tanggal rilis 1.2.0 di `changelog.json`, yang masih tertulis `2026-12-01`.
-4. Jalankan `npm test`. Hasil yang diharapkan: `35/35 lulus`.
+4. Jalankan `npm test`. Hasil yang diharapkan: `37/37 lulus`.
 5. Jalankan `npm run dist`. Hasilnya `dist\ElectroLogIXS Setup 1.2.0.exe`.
 
 ## Catatan teknis
@@ -108,11 +108,11 @@ Jalankan dari folder proyek `E:\PROJECT\2025 logger elixs\Electrolog`.
 
 ## Patch
 
-Dibuat dengan `git diff` dari 1.1.3 ke 1.2.0. Line ending LF, path relatif ke root proyek.
+Dibuat dengan `git diff` dari 1.1.5 ke 1.2.0. Line ending CRLF, sama dengan file proyek hasil checkout git (`core.autocrlf=true`); path relatif ke root proyek.
 
 ```diff
 diff --git a/build/installer.nsh b/build/installer.nsh
-index 36c1bfa..b75053b 100644
+index 9fd6b31..3c9684b 100644
 --- a/build/installer.nsh
 +++ b/build/installer.nsh
 @@ -7,6 +7,10 @@
@@ -126,15 +126,17 @@ index 36c1bfa..b75053b 100644
  !macroend
  
  !macro customInstall
-@@ -24,4 +28,6 @@
+@@ -24,6 +28,8 @@
      ExecWait '"$INSTDIR\ElectroLogIXS.exe" --no-sandbox --migrate-config "$TEMP\electrolog_config_backup.ini" "$INSTDIR\config.ini"'
      Delete "$TEMP\electrolog_config_backup.ini"
    no_cfg_restore:
 +  CopyFiles /SILENT "$TEMP\electrolog_lists\log_change_to_*.txt" "$INSTDIR"
 +  RMDir /r "$TEMP\electrolog_lists"
- !macroend
+ 
+   ; Jalan otomatis setelah login Windows (folder Startup semua akun, karena instalasi perMachine), agar download
+   ; per jam tidak berhenti setelah PC restart. Dibuat ulang tiap upgrade karena uninstaller versi lama menghapusnya.
 diff --git a/changelog.json b/changelog.json
-index 28c87df..902c30a 100644
+index e817b38..092866f 100644
 --- a/changelog.json
 +++ b/changelog.json
 @@ -1,5 +1,17 @@
@@ -153,10 +155,10 @@ index 28c87df..902c30a 100644
 +      ]
 +    },
      {
-       "version": "1.1.3",
-       "date": "2026-12-02",
+       "version": "1.1.5",
+       "date": "2026-12-03",
 diff --git a/config.ini b/config.ini
-index 4f14e5f..31e074c 100644
+index cb02458..c0a52ff 100644
 --- a/config.ini
 +++ b/config.ini
 @@ -31,3 +31,14 @@ ip2 = 172.26.4.8
@@ -175,7 +177,7 @@ index 4f14e5f..31e074c 100644
 +Kontrol = D:\CRA_LOG\CTL_BITS
 +Alarm = D:\CRA_LOG\ALL_ALARMS
 diff --git a/main.js b/main.js
-index 234c794..825441d 100644
+index 5dafdd4..ed0b113 100644
 --- a/main.js
 +++ b/main.js
 @@ -1,4 +1,4 @@
@@ -241,7 +243,7 @@ index 234c794..825441d 100644
  }
  
  function smartMigrateConfigIni(oldConfigPath, targetConfigPath) {
-@@ -1311,6 +1327,121 @@ async function runDownload(event) {
+@@ -1315,6 +1331,121 @@ async function runDownload(event) {
    };
  }
  
@@ -364,13 +366,13 @@ index 234c794..825441d 100644
  // Mica (Windows 11 22H2+, build 22621): latar jendela mengambil warna wallpaper. Di Windows 10 diabaikan -> latar solid.
  const SUPPORTS_MICA = process.platform === "win32" && Number(os.release().split(".")[2]) >= 22621;
 diff --git a/package.json b/package.json
-index 7f1c068..6378303 100644
+index 00ebadf..abeecaa 100644
 --- a/package.json
 +++ b/package.json
 @@ -1,6 +1,6 @@
  {
    "name": "electrolog-app",
--  "version": "1.1.3",
+-  "version": "1.1.5",
 +  "version": "1.2.0",
    "description": "Aplikasi desktop ElectroLogIXS XP4",
    "author": "ElectroLogIXS",
@@ -391,7 +393,7 @@ index 7f1c068..6378303 100644
      ],
      "win": {
 diff --git a/preload.js b/preload.js
-index a331e44..d40629c 100644
+index 047306d..5d6488d 100644
 --- a/preload.js
 +++ b/preload.js
 @@ -5,6 +5,9 @@ contextBridge.exposeInMainWorld("api", {
@@ -405,10 +407,10 @@ index a331e44..d40629c 100644
      const listener = (_event, payload) => callback(payload);
      ipcRenderer.on("download-progress", listener);
 diff --git a/status.html b/status.html
-index 0f39e90..fdaca03 100644
+index 27f75c5..c17d51b 100644
 --- a/status.html
 +++ b/status.html
-@@ -451,6 +451,56 @@
+@@ -458,6 +458,56 @@
      .release-ver { font-weight: 700; }
  
      .release-date { font-size: 12px; color: var(--muted); }
@@ -465,7 +467,7 @@ index 0f39e90..fdaca03 100644
    </style>
    <script>
      // main.js menambahkan ?material=1 bila jendela memakai Mica (Windows 11)
-@@ -468,7 +518,10 @@
+@@ -475,7 +525,10 @@
      </header>
  
      <nav class="tabs">
@@ -477,7 +479,7 @@ index 0f39e90..fdaca03 100644
        <button id="versionBadgeBtn" class="tab-btn" type="button" title="Riwayat versi &amp; pembaruan">v…</button>
      </nav>
    </div>
-@@ -538,6 +591,54 @@
+@@ -546,6 +599,54 @@
      </main>
    </div>
  
@@ -532,7 +534,7 @@ index 0f39e90..fdaca03 100644
    <footer class="statusbar">
      <span id="retentionText">Retensi log lokal: 90 hari</span>
      <span>Riwayat download: C:\ProgramData\ElectroLogIXS\riwayat</span>
-@@ -841,7 +942,125 @@
+@@ -856,7 +957,125 @@
        }
      }
  
@@ -659,7 +661,7 @@ index 0f39e90..fdaca03 100644
        $("reloadBtn").addEventListener("click", checkAndDownload);
        $("versionBadgeBtn").addEventListener("click", renderChangelogModal);
 diff --git a/test/main.test.js b/test/main.test.js
-index f63d230..5cf14c2 100644
+index f55d721..6a7b59c 100644
 --- a/test/main.test.js
 +++ b/test/main.test.js
 @@ -152,6 +152,69 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
