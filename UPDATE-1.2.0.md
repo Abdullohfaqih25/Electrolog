@@ -1,6 +1,6 @@
 # Update 1.2.0 — Tab "Laporan Log" (pengganti Report.exe)
 
-> **Status: DITUNDA** (disimpan 2026-12-01). Kode aplikasi sudah dikembalikan ke 1.1.0 lalu diperbarui ke **1.1.5** (perbaikan failover Dual-LAN, nilai variabel Data Log, download GDA Data Log, jalan otomatis setelah login Windows, dan progres download per langkah). Patch di bawah berbasis 1.1.5.
+> **Status: DITUNDA** (disimpan 2026-12-01). Kode aplikasi sudah dikembalikan ke 1.1.0 lalu diperbarui ke **1.1.5** (perbaikan failover Dual-LAN, nilai variabel Data Log, download GDA Data Log, jalan otomatis setelah login Windows, dan progres download per langkah), lalu kodenya dipecah menjadi modul/kelas di `src/main` dan `src/renderer`. Patch di bawah berbasis 1.1.5 dengan struktur modular tersebut.
 > Seluruh perubahan 1.2.0 tersimpan utuh sebagai patch di bagian paling bawah file ini,
 > dan bisa diterapkan ulang kapan saja (lihat [Cara menerapkan ulang](#cara-menerapkan-ulang)).
 
@@ -31,9 +31,15 @@
 
 | File | Perubahan |
 |---|---|
-| `main.js` | Import `dialog`; parsing `[LAPORAN]` di `readRawIni`; `[LAPORAN]` milik Admin dipertahankan di `buildSmartMergedConfigIni`; fungsi `parseLogTime`, `parseLogLine`, `readLogChangeList`, `readFirstBytes`, `queryLogReport`; IPC `report-sources`, `report-pick-folder`, `report-query` |
+| `src/main/report/LogReport.js` (baru) | Kelas `LogReport` (`sources()`, `query()`), fungsi `parseLogTime`, `parseLogLine` |
+| `src/main/config/ini.js` | Parsing `[LAPORAN]` di `readRawIni`; `[LAPORAN]` milik Admin dipertahankan di `buildSmartMergedConfigIni` |
+| `src/main/app/services.js`, `src/main/app/ipc.js` | Merakit `LogReport`; IPC `report-sources`, `report-pick-folder`, `report-query` |
+| `main.js` | Import `dialog`; fungsi `pickFolder` (dialog pilih folder milik jendela utama) diteruskan ke `createServices` |
 | `preload.js` | `getReportSources`, `pickReportFolder`, `queryReport` |
-| `status.html` | Tombol tab Download/Laporan, view `#reportView` (form filter, tabel, ringkasan), CSS cetak, fungsi JS laporan |
+| `src/renderer/ReportView.js` (baru) | Kelas `ReportView`: form filter, tabel, ringkasan, cetak, ekspor CSV |
+| `src/renderer/app.js` | Perpindahan tab Download/Laporan, merakit `ReportView` |
+| `src/renderer/status.css` | CSS tab, form laporan, dan `@media print` |
+| `status.html` | Tombol tab Download/Laporan, view `#reportView`, `<script src="src/renderer/ReportView.js">` |
 | `config.ini` | Bagian `[LAPORAN]` berisi Indikasi / Kontrol / Alarm → `D:\CRA_LOG\IND_BITS`, `CTL_BITS`, `ALL_ALARMS` |
 | `package.json` | Versi `1.2.0`; `extraFiles` ditambah dua file `log_change_to_*.txt` |
 | `changelog.json` | Entri rilis 1.2.0 |
@@ -108,7 +114,7 @@ Jalankan dari folder proyek `E:\PROJECT\2025 logger elixs\Electrolog`.
 
 ## Patch
 
-Dibuat dengan `git diff` dari 1.1.5 ke 1.2.0. Line ending CRLF, sama dengan file proyek hasil checkout git (`core.autocrlf=true`); path relatif ke root proyek.
+Dibuat dengan `git diff` dari 1.1.5 (struktur modular) ke 1.2.0. Line ending CRLF, sama dengan file proyek hasil checkout git (`core.autocrlf=true`); path relatif ke root proyek.
 
 ```diff
 diff --git a/build/installer.nsh b/build/installer.nsh
@@ -177,16 +183,143 @@ index cb02458..c0a52ff 100644
 +Kontrol = D:\CRA_LOG\CTL_BITS
 +Alarm = D:\CRA_LOG\ALL_ALARMS
 diff --git a/main.js b/main.js
-index 5dafdd4..ed0b113 100644
+index d2c17e6..c816758 100644
 --- a/main.js
 +++ b/main.js
-@@ -1,4 +1,4 @@
+@@ -1,6 +1,6 @@
+ // Titik masuk Electron (composition root): merakit layanan dari src/main, mendaftarkan IPC, dan membuat jendela.
+ // Logika aplikasi ada di src/main/** — file ini hanya menyambungkan Electron dengan layanan tersebut.
 -const { app, BrowserWindow, ipcMain, Notification, nativeTheme } = require("electron");
 +const { app, BrowserWindow, ipcMain, Notification, nativeTheme, dialog } = require("electron");
  const path = require("path");
- const axios = require("axios");
- const fs = require("fs");
-@@ -22,6 +22,7 @@ function readRawIni(content) {
+ const os = require("os");
+ const { smartMigrateConfigIni } = require("./src/main/config/ini");
+@@ -31,7 +31,13 @@ function notify(title, body) {
+   }
+ }
+ 
+-registerIpc(ipcMain, createServices({ app, appRoot: __dirname, notify }));
++// Dialog pilih folder, modal terhadap jendela utama
++async function pickFolder(title) {
++  const r = await dialog.showOpenDialog(mainWindow, { title, properties: ["openDirectory"] });
++  return r.canceled ? null : r.filePaths[0];
++}
++
++registerIpc(ipcMain, createServices({ app, appRoot: __dirname, notify, pickFolder }));
+ 
+ // === BUAT JENDELA ===
+ // Mica (Windows 11 22H2+, build 22621): latar jendela mengambil warna wallpaper. Di Windows 10 diabaikan -> latar solid.
+diff --git a/package.json b/package.json
+index a28c58b..e2f6de5 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "electrolog-app",
+-  "version": "1.1.5",
++  "version": "1.2.0",
+   "description": "Aplikasi desktop ElectroLogIXS XP4",
+   "author": "ElectroLogIXS",
+   "main": "main.js",
+@@ -26,6 +26,14 @@
+       {
+         "from": "config.ini",
+         "to": "config.ini"
++      },
++      {
++        "from": "log_change_to_0.txt",
++        "to": "log_change_to_0.txt"
++      },
++      {
++        "from": "log_change_to_1.txt",
++        "to": "log_change_to_1.txt"
+       }
+     ],
+     "win": {
+diff --git a/preload.js b/preload.js
+index 047306d..5d6488d 100644
+--- a/preload.js
++++ b/preload.js
+@@ -5,6 +5,9 @@ contextBridge.exposeInMainWorld("api", {
+   acknowledgeUpdate: () => ipcRenderer.invoke("acknowledge-update"),
+   getIpConfig: () => ipcRenderer.invoke("get-ip-config"),
+   startDownload: () => ipcRenderer.invoke("start-download"),
++  getReportSources: () => ipcRenderer.invoke("report-sources"),
++  pickReportFolder: () => ipcRenderer.invoke("report-pick-folder"),
++  queryReport: (q) => ipcRenderer.invoke("report-query", q),
+   onDownloadProgress: (callback) => {
+     const listener = (_event, payload) => callback(payload);
+     ipcRenderer.on("download-progress", listener);
+diff --git a/src/main/app/ipc.js b/src/main/app/ipc.js
+index fbe53c7..b759896 100644
+--- a/src/main/app/ipc.js
++++ b/src/main/app/ipc.js
+@@ -10,7 +10,7 @@ const AUTOSTART_DELAY_MS = 5 * 60 * 1000;
+  * @param {Electron.IpcMain} ipcMain
+  * @param {ReturnType<import("./services").createServices>} services
+  */
+-function registerIpc(ipcMain, { argv, configStore, access, retention, downloads, version }) {
++function registerIpc(ipcMain, { argv, configStore, access, retention, downloads, version, report, pickFolder }) {
+   // Informasi versi & konfirmasi notifikasi update offline
+   ipcMain.handle("get-version-info", async () => version.info(true));
+   ipcMain.handle("acknowledge-update", async () => {
+@@ -45,6 +45,17 @@ function registerIpc(ipcMain, { argv, configStore, access, retention, downloads,
+       }
+     })
+   );
++
++  // Tab Laporan Log (pengganti Report.exe)
++  ipcMain.handle("report-sources", () => report.sources());
++  ipcMain.handle("report-pick-folder", () => pickFolder("Pilih folder log (.wri / .dat)"));
++  ipcMain.handle("report-query", async (_event, q) => {
++    try {
++      return await report.query(q);
++    } catch (err) {
++      return { error: err.code === "ENOENT" ? `Folder/file log tidak ditemukan: ${q.source}` : err.message };
++    }
++  });
+ }
+ 
+ module.exports = { registerIpc };
+diff --git a/src/main/app/services.js b/src/main/app/services.js
+index 602a53f..63ff542 100644
+--- a/src/main/app/services.js
++++ b/src/main/app/services.js
+@@ -7,6 +7,7 @@ const { DownloadHistory } = require("../storage/DownloadHistory");
+ const { UnitDownloader } = require("../download/UnitDownloader");
+ const { DownloadService } = require("../download/DownloadService");
+ const { VersionService } = require("./VersionService");
++const { LogReport } = require("../report/LogReport");
+ 
+ /**
+  * Merakit seluruh layanan main process. main.js memanggilnya dengan Electron asli;
+@@ -19,9 +20,10 @@ const { VersionService } = require("./VersionService");
+  *   argv?: string[],
+  *   env?: NodeJS.ProcessEnv,
+  *   network?: Network,
++ *   pickFolder?: (title: string) => Promise<string | null>,
+  * }} deps
+  */
+-function createServices({ app, appRoot, notify, argv = process.argv, env = process.env, network = new Network() }) {
++function createServices({ app, appRoot, notify, argv = process.argv, env = process.env, network = new Network(), pickFolder = async () => null }) {
+   const logsRoot = () => path.join(app.getPath("desktop"), "Logs");
+   const configStore = new ConfigStore({ app, env });
+   const access = new AccessResolver({ configStore, network });
+@@ -34,7 +36,8 @@ function createServices({ app, appRoot, notify, argv = process.argv, env = proce
+     notify,
+   });
+   const version = new VersionService({ app, appRoot, notify });
+-  return { argv, configStore, access, retention, downloads, version };
++  const report = new LogReport({ configStore });
++  return { argv, configStore, access, retention, downloads, version, report, pickFolder };
+ }
+ 
+ module.exports = { createServices };
+diff --git a/src/main/config/ini.js b/src/main/config/ini.js
+index bb88424..9d326c2 100644
+--- a/src/main/config/ini.js
++++ b/src/main/config/ini.js
+@@ -14,6 +14,7 @@ function readRawIni(content) {
        2: { name: null, ip1: null, ip2: null },
        3: { name: null, ip1: null, ip2: null },
      },
@@ -194,7 +327,7 @@ index 5dafdd4..ed0b113 100644
    };
  
    if (!content || typeof content !== "string") return data;
-@@ -37,6 +38,13 @@ function readRawIni(content) {
+@@ -29,6 +30,13 @@ function readRawIni(content) {
        continue;
      }
  
@@ -208,7 +341,7 @@ index 5dafdd4..ed0b113 100644
      const kvMatch = line.match(/^([a-zA-Z0-9_.-]+)\s*[:=]\s*(.*)$/);
      if (!kvMatch) continue;
  
-@@ -75,7 +83,8 @@ function buildSmartMergedConfigIni(newTemplateContent, oldContent) {
+@@ -67,7 +75,8 @@ function buildSmartMergedConfigIni(newTemplateContent, oldContent) {
      oldData.units[2].ip1 ||
      oldData.units[2].ip2 ||
      oldData.units[3].ip1 ||
@@ -218,7 +351,7 @@ index 5dafdd4..ed0b113 100644
  
    if (!hasAnyOldValue) {
      return newTemplateContent;
-@@ -87,8 +96,15 @@ function buildSmartMergedConfigIni(newTemplateContent, oldContent) {
+@@ -79,8 +88,15 @@ function buildSmartMergedConfigIni(newTemplateContent, oldContent) {
      const secMatch = trimmed.match(/^\[([^\]]+)\]$/);
      if (secMatch) {
        currentSection = secMatch[1].trim().toUpperCase().replace(/[\s_-]+/g, "");
@@ -234,7 +367,7 @@ index 5dafdd4..ed0b113 100644
  
      // Cocokkan baris aktif maupun baris template yang dikomentari (contoh: "; ip1 = 172.25.4.9")
      const propMatch = rawLine.match(/^(\s*)(;\s*)?([a-zA-Z0-9_]+)(\s*=\s*)(.*)$/);
-@@ -143,7 +159,7 @@ function buildSmartMergedConfigIni(newTemplateContent, oldContent) {
+@@ -135,7 +151,7 @@ function buildSmartMergedConfigIni(newTemplateContent, oldContent) {
      return rawLine;
    });
  
@@ -242,15 +375,21 @@ index 5dafdd4..ed0b113 100644
 +  return mergedLines.filter((l) => l !== null).join("\r\n");
  }
  
- function smartMigrateConfigIni(oldConfigPath, targetConfigPath) {
-@@ -1315,6 +1331,121 @@ async function runDownload(event) {
-   };
- }
- 
+ // Dipanggil installer NSIS (--migrate-config): config.ini lama Admin -> template versi baru
+diff --git a/src/main/report/LogReport.js b/src/main/report/LogReport.js
+new file mode 100644
+index 0000000..e9c4469
+--- /dev/null
++++ b/src/main/report/LogReport.js
+@@ -0,0 +1,121 @@
 +// === LAPORAN LOG: pengganti Report.exe (ElsicomReport, mode teks / setting.xml mode="0") ===
 +// Baris log VDU/PcVue: tgl,jam,nama,[x],deskripsi,...,kejadian. Contoh:
 +//   11/06/2026,06:35:23,AWN,POINT,IXL_318.AWN.P.W15.LOCK,W15,Log change to 0
 +// Jam boleh HH:mm:ss atau HH:mm:ss:fff (time_format lama).
++const fs = require("fs");
++const path = require("path");
++const { readRawIni } = require("../config/ini");
++
 +const LOG_TS = /^(\d{1,2})\/(\d{1,2})\/(\d{4}),(\d{1,2}):(\d{2}):(\d{2})(?:[:.](\d{1,3}))?,/;
 +const LOG_FILE_EXT = /\.(wri|dat)$/i;
 +// ponytail: toleransi baris yang tidak urut waktu di batas antar file saat melewati file di luar rentang
@@ -283,15 +422,6 @@ index 5dafdd4..ed0b113 100644
 +  return { t, name: (elixVar ? f[f.length - 2] : f[2]).trim(), desc, value };
 +}
 +
-+function readLogChangeList(fileName) {
-+  try {
-+    const text = fs.readFileSync(path.join(path.dirname(getLockedConfigPath()), fileName), "utf8");
-+    return new Set(text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
-+  } catch (_) {
-+    return new Set();
-+  }
-+}
-+
 +function readFirstBytes(file, n = 64) {
 +  const fd = fs.openSync(file, "r");
 +  try {
@@ -302,172 +432,293 @@ index 5dafdd4..ed0b113 100644
 +  }
 +}
 +
-+// q: { source, start, end (ms epoch), name, desc, value ("" | "1" | "0" | "-1"), limit, elixVar }
-+async function queryLogReport(q) {
-+  const files = fs.statSync(q.source).isFile()
-+    ? [q.source]
-+    : fs.readdirSync(q.source).filter((n) => LOG_FILE_EXT.test(n)).sort().map((n) => path.join(q.source, n));
-+  const c0 = readLogChangeList("log_change_to_0.txt");
-+  const c1 = readLogChangeList("log_change_to_1.txt");
-+  const name = String(q.name || "").toLowerCase();
-+  const desc = String(q.desc || "").toLowerCase();
-+  const value = q.value === "" || q.value == null ? null : Number(q.value);
-+  const limit = q.limit > 0 ? q.limit : Infinity;
-+  const rows = [];
-+  let total = 0;
-+  let scanned = 0;
++/**
++ * Laporan log VDU (Indikasi / Kontrol / Alarm) per rentang waktu. Sumber diatur di [LAPORAN] config.ini,
++ * daftar kejadian 1/0 di log_change_to_1.txt / log_change_to_0.txt (satu folder dengan config.ini).
++ */
++class LogReport {
++  #configStore;
 +
-+  // Folder CTRL_LOG/ALL_ALARMS bisa berukuran GB: file di luar rentang tidak dibaca sama sekali.
-+  // Urutkan menurut waktu baris pertama -> file i berisi [awal_i, awal_i+1). Sengaja tidak memakai
-+  // mtime (berubah saat log disalin) maupun nama file (penomoran h000NNNN bisa berputar).
-+  const heads = files
-+    .map((file) => ({ file, t0: parseLogTime(readFirstBytes(file)) }))
-+    .sort((a, b) => (a.t0 || 0) - (b.t0 || 0)); // baris pertama rusak (NaN) di depan & selalu dibaca
++  /** @param {{ configStore: import("../config/ConfigStore").ConfigStore }} deps */
++  constructor({ configStore }) {
++    this.#configStore = configStore;
++  }
 +
-+  for (let i = 0; i < heads.length; i++) {
-+    const { file, t0 } = heads[i];
-+    if (t0 > q.end + LOG_SKIP_SLACK_MS) break;
-+    if (!Number.isNaN(t0) && heads[i + 1] && heads[i + 1].t0 < q.start - LOG_SKIP_SLACK_MS) continue;
-+    scanned++;
-+    for (const line of (await fs.promises.readFile(file, "latin1")).split(/\r?\n/)) {
-+      const r = parseLogLine(line, q.elixVar, c0, c1);
-+      if (!r || r.t < q.start || r.t > q.end) continue;
-+      if (name && !r.name.toLowerCase().includes(name)) continue;
-+      if (desc && !r.desc.toLowerCase().includes(desc)) continue;
-+      if (value !== null && r.value !== value) continue;
-+      if (++total <= limit) rows.push([r.t, r.name, r.desc, r.value]);
++  /** @returns {{ label: string, path: string }[]} */
++  sources() {
++    return readRawIni(this.#configStore.read().content).laporan;
++  }
++
++  #changeList(fileName) {
++    try {
++      const text = fs.readFileSync(path.join(path.dirname(this.#configStore.path), fileName), "utf8");
++      return new Set(text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
++    } catch (_) {
++      return new Set();
 +    }
 +  }
-+  return { rows, total, files: files.length, scanned };
++
++  /**
++   * @param {{ source: string, start: number, end: number, name?: string, desc?: string,
++   *           value?: ""|"1"|"0"|"-1", limit?: number, elixVar?: boolean }} q start/end = ms epoch
++   * @returns {Promise<{ rows: [number, string, string, number][], total: number, files: number, scanned: number }>}
++   */
++  async query(q) {
++    const files = fs.statSync(q.source).isFile()
++      ? [q.source]
++      : fs.readdirSync(q.source).filter((n) => LOG_FILE_EXT.test(n)).sort().map((n) => path.join(q.source, n));
++    const c0 = this.#changeList("log_change_to_0.txt");
++    const c1 = this.#changeList("log_change_to_1.txt");
++    const name = String(q.name || "").toLowerCase();
++    const desc = String(q.desc || "").toLowerCase();
++    const value = q.value === "" || q.value == null ? null : Number(q.value);
++    const limit = q.limit > 0 ? q.limit : Infinity;
++    const rows = [];
++    let total = 0;
++    let scanned = 0;
++
++    // Folder CTRL_LOG/ALL_ALARMS bisa berukuran GB: file di luar rentang tidak dibaca sama sekali.
++    // Urutkan menurut waktu baris pertama -> file i berisi [awal_i, awal_i+1). Sengaja tidak memakai
++    // mtime (berubah saat log disalin) maupun nama file (penomoran h000NNNN bisa berputar).
++    const heads = files
++      .map((file) => ({ file, t0: parseLogTime(readFirstBytes(file)) }))
++      .sort((a, b) => (a.t0 || 0) - (b.t0 || 0)); // baris pertama rusak (NaN) di depan & selalu dibaca
++
++    for (let i = 0; i < heads.length; i++) {
++      const { file, t0 } = heads[i];
++      if (t0 > q.end + LOG_SKIP_SLACK_MS) break;
++      if (!Number.isNaN(t0) && heads[i + 1] && heads[i + 1].t0 < q.start - LOG_SKIP_SLACK_MS) continue;
++      scanned++;
++      for (const line of (await fs.promises.readFile(file, "latin1")).split(/\r?\n/)) {
++        const r = parseLogLine(line, q.elixVar, c0, c1);
++        if (!r || r.t < q.start || r.t > q.end) continue;
++        if (name && !r.name.toLowerCase().includes(name)) continue;
++        if (desc && !r.desc.toLowerCase().includes(desc)) continue;
++        if (value !== null && r.value !== value) continue;
++        if (++total <= limit) rows.push([r.t, r.name, r.desc, r.value]);
++      }
++    }
++    return { rows, total, files: files.length, scanned };
++  }
 +}
 +
-+ipcMain.handle("report-sources", () => {
-+  try {
-+    return readRawIni(fs.readFileSync(getLockedConfigPath(), "utf8")).laporan;
-+  } catch (_) {
-+    return [];
++module.exports = { LogReport, parseLogTime, parseLogLine };
+diff --git a/src/renderer/ReportView.js b/src/renderer/ReportView.js
+new file mode 100644
+index 0000000..463339a
+--- /dev/null
++++ b/src/renderer/ReportView.js
+@@ -0,0 +1,122 @@
++// ===== Tab Laporan Log (pengganti Report.exe) =====
++const pad2 = (n) => String(n).padStart(2, "0");
++const toLocalInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${clock(d)}`;
++
++function fmtTs(ms) {
++  const d = new Date(ms);
++  const frac = d.getMilliseconds() ? `.${String(d.getMilliseconds()).padStart(3, "0")}` : "";
++  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${clock(d)}${frac}`;
++}
++
++const valueTag = (v) => (v === 1 ? '<span class="tag ok">1</span>' : v === 0 ? '<span class="tag">0</span>' : '<span class="sub">-1</span>');
++
++/** Form filter, tabel hasil, cetak dan ekspor CSV laporan log VDU */
++class ReportView {
++  #bridge;
++  #sources = [];
++  #result = null;
++
++  constructor(bridge) {
++    this.#bridge = bridge;
 +  }
-+});
 +
-+ipcMain.handle("report-pick-folder", async () => {
-+  const r = await dialog.showOpenDialog(mainWindow, { title: "Pilih folder log (.wri / .dat)", properties: ["openDirectory"] });
-+  return r.canceled ? null : r.filePaths[0];
-+});
-+
-+ipcMain.handle("report-query", async (_event, q) => {
-+  try {
-+    return await queryLogReport(q);
-+  } catch (err) {
-+    return { error: err.code === "ENOENT" ? `Folder/file log tidak ditemukan: ${q.source}` : err.message };
++  bind() {
++    $("rpForm").addEventListener("submit", (e) => this.run(e));
++    $("rpPick").addEventListener("click", () => this.pickFolder());
++    $("rpPrint").addEventListener("click", () => window.print());
++    $("rpCsv").addEventListener("click", () => this.exportCsv());
 +  }
-+});
 +
- // === BUAT JENDELA ===
- // Mica (Windows 11 22H2+, build 22621): latar jendela mengambil warna wallpaper. Di Windows 10 diabaikan -> latar solid.
- const SUPPORTS_MICA = process.platform === "win32" && Number(os.release().split(".")[2]) >= 22621;
-diff --git a/package.json b/package.json
-index 00ebadf..abeecaa 100644
---- a/package.json
-+++ b/package.json
-@@ -1,6 +1,6 @@
- {
-   "name": "electrolog-app",
--  "version": "1.1.5",
-+  "version": "1.2.0",
-   "description": "Aplikasi desktop ElectroLogIXS XP4",
-   "author": "ElectroLogIXS",
-   "main": "main.js",
-@@ -25,6 +25,14 @@
-       {
-         "from": "config.ini",
-         "to": "config.ini"
-+      },
-+      {
-+        "from": "log_change_to_0.txt",
-+        "to": "log_change_to_0.txt"
-+      },
-+      {
-+        "from": "log_change_to_1.txt",
-+        "to": "log_change_to_1.txt"
-       }
-     ],
-     "win": {
-diff --git a/preload.js b/preload.js
-index 047306d..5d6488d 100644
---- a/preload.js
-+++ b/preload.js
-@@ -5,6 +5,9 @@ contextBridge.exposeInMainWorld("api", {
-   acknowledgeUpdate: () => ipcRenderer.invoke("acknowledge-update"),
-   getIpConfig: () => ipcRenderer.invoke("get-ip-config"),
-   startDownload: () => ipcRenderer.invoke("start-download"),
-+  getReportSources: () => ipcRenderer.invoke("report-sources"),
-+  pickReportFolder: () => ipcRenderer.invoke("report-pick-folder"),
-+  queryReport: (q) => ipcRenderer.invoke("report-query", q),
-   onDownloadProgress: (callback) => {
-     const listener = (_event, payload) => callback(payload);
-     ipcRenderer.on("download-progress", listener);
++  async init() {
++    try {
++      this.#sources = await this.#bridge.getReportSources();
++    } catch (_) {}
++    this.#renderSources();
++    const today = new Date();
++    today.setHours(0, 0, 0, 0);
++    $("rpStart").value = toLocalInput(today);
++    $("rpEnd").value = toLocalInput(new Date(today.getTime() + 86399000));
++  }
++
++  #renderSources(selected) {
++    $("rpSource").innerHTML = this.#sources.length
++      ? this.#sources.map((s) => `<option value="${escapeHtml(s.path)}">${escapeHtml(s.label)} — ${escapeHtml(s.path)}</option>`).join("")
++      : `<option value="">Belum ada sumber di [LAPORAN] config.ini — klik "Folder…"</option>`;
++    if (selected) $("rpSource").value = selected;
++  }
++
++  #message(text, isError = false) {
++    this.#result = null;
++    $("rpPrint").disabled = $("rpCsv").disabled = true;
++    $("rpSummary").textContent = "";
++    $("rpBody").innerHTML = `<tr><td colspan="5" class="empty ${isError ? "rp-error" : ""}">${escapeHtml(text)}</td></tr>`;
++  }
++
++  async pickFolder() {
++    const dir = await this.#bridge.pickReportFolder();
++    if (!dir) return;
++    if (!this.#sources.some((s) => s.path === dir)) this.#sources.push({ label: dir.split("\\").pop() || dir, path: dir });
++    this.#renderSources(dir);
++  }
++
++  async run(e) {
++    e.preventDefault();
++    const source = $("rpSource").value;
++    const start = new Date($("rpStart").value).getTime();
++    const end = new Date($("rpEnd").value).getTime() + 999; // "23:59:59" ikut mencakup 23:59:59:500
++    if (!source) return this.#message("Pilih sumber log terlebih dahulu.", true);
++    if (!(start <= end)) return this.#message("Waktu mulai harus sebelum waktu selesai.", true);
++
++    $("rpShow").disabled = true;
++    $("rpShow").textContent = "Memuat…";
++    try {
++      const r = await this.#bridge.queryReport({
++        source,
++        start,
++        end,
++        name: $("rpName").value.trim(),
++        desc: $("rpDesc").value.trim(),
++        value: $("rpValue").value,
++        limit: Number($("rpLimit").value) || 0,
++        elixVar: $("rpElixVar").checked,
++      });
++      if (r.error) return this.#message(r.error, true);
++
++      const label = (this.#sources.find((s) => s.path === source) || {}).label || source;
++      this.#result = { ...r, label, start };
++      const shown = r.rows.length < r.total ? ` · ditampilkan ${r.rows.length.toLocaleString("id-ID")} pertama (naikkan batas baris / persempit filter)` : "";
++      $("rpSummary").innerHTML =
++        `<span><b>${escapeHtml(label)}</b> · ${fmtTs(start)} s.d. ${fmtTs(end - 999)}</span>` +
++        `<span>${r.total.toLocaleString("id-ID")} baris cocok${shown} · ${r.scanned} dari ${r.files} file dibaca</span>`;
++      $("rpBody").innerHTML = r.rows.length
++        ? r.rows
++            .map(
++              (row, i) =>
++                `<tr><td class="num">${i + 1}</td><td class="nowrap mono">${fmtTs(row[0])}</td>` +
++                `<td class="nowrap">${escapeHtml(row[1])}</td><td>${escapeHtml(row[2])}</td><td class="num">${valueTag(row[3])}</td></tr>`
++            )
++            .join("")
++        : `<tr><td colspan="5" class="empty">Tidak ada baris log yang cocok dengan filter.</td></tr>`;
++      $("rpPrint").disabled = $("rpCsv").disabled = r.rows.length === 0;
++    } catch (err) {
++      this.#message(err.message || String(err), true);
++    } finally {
++      $("rpShow").disabled = false;
++      $("rpShow").textContent = "Tampilkan";
++    }
++  }
++
++  // "sep=;" + ASCII: dibuka Excel locale Indonesia maupun US langsung per kolom (sama seperti riwayat download)
++  exportCsv() {
++    const { rows, label, start } = this.#result;
++    const cell = (v) => String(v).replace(/[;\r\n]+/g, ",");
++    const csv =
++      "sep=;\r\nNo;Waktu;Nama;Deskripsi;Nilai\r\n" +
++      rows.map((r, i) => [i + 1, fmtTs(r[0]), r[1], r[2], r[3]].map(cell).join(";")).join("\r\n") +
++      "\r\n";
++    const a = document.createElement("a");
++    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
++    a.download = `Laporan-${label.replace(/[\\/:*?"<>|\s]+/g, "_")}-${toLocalInput(new Date(start)).slice(0, 10)}.csv`;
++    a.click();
++  }
++}
+diff --git a/src/renderer/app.js b/src/renderer/app.js
+index 33324e2..5f7dd55 100644
+--- a/src/renderer/app.js
++++ b/src/renderer/app.js
+@@ -12,8 +12,20 @@
+   });
+   const version = new VersionView(bridge);
+   const editor = new ConfigEditor(bridge, () => downloads.configChanged());
++  const report = new ReportView(bridge);
++
++  // Tab Download Log / Laporan Log
++  function showView(view) {
++    document.querySelectorAll(".tab-group button").forEach((b) => (b.className = b.dataset.view === view ? "tab" : "tab-btn"));
++    document.querySelector(".layout").hidden = view !== "download";
++    $("reportView").hidden = view !== "report";
++  }
+ 
+   function init() {
++    document.querySelectorAll(".tab-group button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
++    report.bind();
++    report.init();
++
+     downloads.bind();
+     version.bind();
+     editor.bind();
+diff --git a/src/renderer/status.css b/src/renderer/status.css
+index 30579d4..905ac15 100644
+--- a/src/renderer/status.css
++++ b/src/renderer/status.css
+@@ -451,3 +451,53 @@ table.grid { width: 100%; border-collapse: collapse; background: var(--panel); }
+ .release-ver { font-weight: 700; }
+ 
+ .release-date { font-size: 12px; color: var(--muted); }
++
++/* ===== Tab Laporan Log (pengganti Report.exe) ===== */
++[hidden] { display: none !important; }
++.tab-group { display: flex; gap: 6px; }
++.tab-group button { padding: 4px 18px; font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
++.rp-actions { display: flex; gap: 8px; }
++
++.rp-filter {
++  display: grid;
++  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
++  gap: 8px 12px;
++  align-items: end;
++  margin-bottom: 10px;
++  padding: 10px 12px;
++  background: var(--panel);
++  border: 1px solid var(--border);
++  border-radius: 12px;
++}
++.rp-filter label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
++.rp-filter label.rp-source { grid-column: 1 / -1; }
++.rp-filter label.rp-check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 6px; font-size: 12px; color: var(--text); }
++.rp-filter input:not([type="checkbox"]), .rp-filter select {
++  min-width: 0;
++  padding: 4px 8px;
++  font: 12.5px "Segoe UI", system-ui, sans-serif;
++  color: var(--text);
++  background: var(--panel-2);
++  border: 1px solid var(--border);
++  border-radius: 6px;
++  color-scheme: dark;
++}
++.rp-row { display: flex; gap: 6px; }
++.rp-row select { flex: 1; }
++.grid td.nowrap { white-space: nowrap; }
++.rp-error { color: var(--fail); }
++
++@media print {
++  @page { margin: 12mm; }
++  html.material body, body { background: #fff; color: #000; }
++  .chrome, .layout, .statusbar, .rp-filter, .rp-actions, .notice, .modal-backdrop { display: none !important; }
++  #reportView { padding: 0; }
++  #reportView h1 { color: #000; }
++  .info-row, .sub { color: #333; }
++  .table-wrap { overflow: visible; border: none; border-radius: 0; }
++  table.grid { background: #fff; font-size: 10.5px; }
++  .grid th { color: #000; background: #e8e8e8; }
++  .grid td { border-top: 1px solid #ccc; }
++  .tag { color: #000 !important; border-color: #888 !important; }
++  .grid tr { break-inside: avoid; }
++}
 diff --git a/status.html b/status.html
-index 27f75c5..c17d51b 100644
+index 8bdb8ff..f7629aa 100644
 --- a/status.html
 +++ b/status.html
-@@ -458,6 +458,56 @@
-     .release-ver { font-weight: 700; }
- 
-     .release-date { font-size: 12px; color: var(--muted); }
-+
-+    /* ===== Tab Laporan Log (pengganti Report.exe) ===== */
-+    [hidden] { display: none !important; }
-+    .tab-group { display: flex; gap: 6px; }
-+    .tab-group button { padding: 4px 18px; font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
-+    .rp-actions { display: flex; gap: 8px; }
-+
-+    .rp-filter {
-+      display: grid;
-+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-+      gap: 8px 12px;
-+      align-items: end;
-+      margin-bottom: 10px;
-+      padding: 10px 12px;
-+      background: var(--panel);
-+      border: 1px solid var(--border);
-+      border-radius: 12px;
-+    }
-+    .rp-filter label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
-+    .rp-filter label.rp-source { grid-column: 1 / -1; }
-+    .rp-filter label.rp-check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 6px; font-size: 12px; color: var(--text); }
-+    .rp-filter input:not([type="checkbox"]), .rp-filter select {
-+      min-width: 0;
-+      padding: 4px 8px;
-+      font: 12.5px "Segoe UI", system-ui, sans-serif;
-+      color: var(--text);
-+      background: var(--panel-2);
-+      border: 1px solid var(--border);
-+      border-radius: 6px;
-+      color-scheme: dark;
-+    }
-+    .rp-row { display: flex; gap: 6px; }
-+    .rp-row select { flex: 1; }
-+    .grid td.nowrap { white-space: nowrap; }
-+    .rp-error { color: var(--fail); }
-+
-+    @media print {
-+      @page { margin: 12mm; }
-+      html.material body, body { background: #fff; color: #000; }
-+      .chrome, .layout, .statusbar, .rp-filter, .rp-actions, .notice, .modal-backdrop { display: none !important; }
-+      #reportView { padding: 0; }
-+      #reportView h1 { color: #000; }
-+      .info-row, .sub { color: #333; }
-+      .table-wrap { overflow: visible; border: none; border-radius: 0; }
-+      table.grid { background: #fff; font-size: 10.5px; }
-+      .grid th { color: #000; background: #e8e8e8; }
-+      .grid td { border-top: 1px solid #ccc; }
-+      .tag { color: #000 !important; border-color: #888 !important; }
-+      .grid tr { break-inside: avoid; }
-+    }
-   </style>
-   <script>
-     // main.js menambahkan ?material=1 bila jendela memakai Mica (Windows 11)
-@@ -475,7 +525,10 @@
+@@ -21,7 +21,10 @@
      </header>
  
      <nav class="tabs">
@@ -479,7 +730,7 @@ index 27f75c5..c17d51b 100644
        <button id="versionBadgeBtn" class="tab-btn" type="button" title="Riwayat versi &amp; pembaruan">v…</button>
      </nav>
    </div>
-@@ -546,6 +599,54 @@
+@@ -92,6 +95,54 @@
      </main>
    </div>
  
@@ -534,171 +785,63 @@ index 27f75c5..c17d51b 100644
    <footer class="statusbar">
      <span id="retentionText">Retensi log lokal: 90 hari</span>
      <span>Riwayat download: C:\ProgramData\ElectroLogIXS\riwayat</span>
-@@ -856,7 +957,125 @@
-       }
-     }
- 
-+    // ===== Tab Laporan Log (pengganti Report.exe) =====
-+    let reportSources = [];
-+    let reportResult = null;
-+    const pad2 = (n) => String(n).padStart(2, "0");
-+    const toLocalInput = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${clock(d)}`;
-+    function fmtTs(ms) {
-+      const d = new Date(ms);
-+      const frac = d.getMilliseconds() ? `.${String(d.getMilliseconds()).padStart(3, "0")}` : "";
-+      return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${clock(d)}${frac}`;
-+    }
-+    const valueTag = (v) => (v === 1 ? '<span class="tag ok">1</span>' : v === 0 ? '<span class="tag">0</span>' : '<span class="sub">-1</span>');
-+
-+    function showView(view) {
-+      document.querySelectorAll(".tab-group button").forEach((b) => (b.className = b.dataset.view === view ? "tab" : "tab-btn"));
-+      document.querySelector(".layout").hidden = view !== "download";
-+      $("reportView").hidden = view !== "report";
-+    }
-+
-+    function renderReportSources(selected) {
-+      $("rpSource").innerHTML = reportSources.length
-+        ? reportSources.map((s) => `<option value="${escapeHtml(s.path)}">${escapeHtml(s.label)} — ${escapeHtml(s.path)}</option>`).join("")
-+        : `<option value="">Belum ada sumber di [LAPORAN] config.ini — klik "Folder…"</option>`;
-+      if (selected) $("rpSource").value = selected;
-+    }
-+
-+    function setReportMessage(text, isError = false) {
-+      reportResult = null;
-+      $("rpPrint").disabled = $("rpCsv").disabled = true;
-+      $("rpSummary").textContent = "";
-+      $("rpBody").innerHTML = `<tr><td colspan="5" class="empty ${isError ? "rp-error" : ""}">${escapeHtml(text)}</td></tr>`;
-+    }
-+
-+    async function initReport() {
-+      try {
-+        reportSources = await bridge.getReportSources();
-+      } catch (_) {}
-+      renderReportSources();
-+      const today = new Date();
-+      today.setHours(0, 0, 0, 0);
-+      $("rpStart").value = toLocalInput(today);
-+      $("rpEnd").value = toLocalInput(new Date(today.getTime() + 86399000));
-+    }
-+
-+    async function pickReportFolder() {
-+      const dir = await bridge.pickReportFolder();
-+      if (!dir) return;
-+      if (!reportSources.some((s) => s.path === dir)) reportSources.push({ label: dir.split("\\").pop() || dir, path: dir });
-+      renderReportSources(dir);
-+    }
-+
-+    async function runReport(e) {
-+      e.preventDefault();
-+      const source = $("rpSource").value;
-+      const start = new Date($("rpStart").value).getTime();
-+      const end = new Date($("rpEnd").value).getTime() + 999; // "23:59:59" ikut mencakup 23:59:59:500
-+      if (!source) return setReportMessage("Pilih sumber log terlebih dahulu.", true);
-+      if (!(start <= end)) return setReportMessage("Waktu mulai harus sebelum waktu selesai.", true);
-+
-+      $("rpShow").disabled = true;
-+      $("rpShow").textContent = "Memuat…";
-+      try {
-+        const r = await bridge.queryReport({
-+          source,
-+          start,
-+          end,
-+          name: $("rpName").value.trim(),
-+          desc: $("rpDesc").value.trim(),
-+          value: $("rpValue").value,
-+          limit: Number($("rpLimit").value) || 0,
-+          elixVar: $("rpElixVar").checked,
-+        });
-+        if (r.error) return setReportMessage(r.error, true);
-+
-+        const label = (reportSources.find((s) => s.path === source) || {}).label || source;
-+        reportResult = { ...r, label, start };
-+        const shown = r.rows.length < r.total ? ` · ditampilkan ${r.rows.length.toLocaleString("id-ID")} pertama (naikkan batas baris / persempit filter)` : "";
-+        $("rpSummary").innerHTML =
-+          `<span><b>${escapeHtml(label)}</b> · ${fmtTs(start)} s.d. ${fmtTs(end - 999)}</span>` +
-+          `<span>${r.total.toLocaleString("id-ID")} baris cocok${shown} · ${r.scanned} dari ${r.files} file dibaca</span>`;
-+        $("rpBody").innerHTML = r.rows.length
-+          ? r.rows
-+              .map(
-+                (row, i) =>
-+                  `<tr><td class="num">${i + 1}</td><td class="nowrap mono">${fmtTs(row[0])}</td>` +
-+                  `<td class="nowrap">${escapeHtml(row[1])}</td><td>${escapeHtml(row[2])}</td><td class="num">${valueTag(row[3])}</td></tr>`
-+              )
-+              .join("")
-+          : `<tr><td colspan="5" class="empty">Tidak ada baris log yang cocok dengan filter.</td></tr>`;
-+        $("rpPrint").disabled = $("rpCsv").disabled = r.rows.length === 0;
-+      } catch (err) {
-+        setReportMessage(err.message || String(err), true);
-+      } finally {
-+        $("rpShow").disabled = false;
-+        $("rpShow").textContent = "Tampilkan";
-+      }
-+    }
-+
-+    // "sep=;" + ASCII: dibuka Excel locale Indonesia maupun US langsung per kolom (sama seperti riwayat download)
-+    function exportReportCsv() {
-+      const { rows, label, start } = reportResult;
-+      const cell = (v) => String(v).replace(/[;\r\n]+/g, ",");
-+      const csv =
-+        "sep=;\r\nNo;Waktu;Nama;Deskripsi;Nilai\r\n" +
-+        rows.map((r, i) => [i + 1, fmtTs(r[0]), r[1], r[2], r[3]].map(cell).join(";")).join("\r\n") +
-+        "\r\n";
-+      const a = document.createElement("a");
-+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-+      a.download = `Laporan-${label.replace(/[\\/:*?"<>|\s]+/g, "_")}-${toLocalInput(new Date(start)).slice(0, 10)}.csv`;
-+      a.click();
-+    }
-+
-     function init() {
-+      document.querySelectorAll(".tab-group button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
-+      $("rpForm").addEventListener("submit", runReport);
-+      $("rpPick").addEventListener("click", pickReportFolder);
-+      $("rpPrint").addEventListener("click", () => window.print());
-+      $("rpCsv").addEventListener("click", exportReportCsv);
-+      initReport();
-+
-       const changelogModal = $("changelogModal");
-       $("reloadBtn").addEventListener("click", checkAndDownload);
-       $("versionBadgeBtn").addEventListener("click", renderChangelogModal);
+@@ -126,6 +177,7 @@
+   <script src="src/renderer/views.js"></script>
+   <script src="src/renderer/ConfigEditor.js"></script>
+   <script src="src/renderer/DownloadController.js"></script>
++  <script src="src/renderer/ReportView.js"></script>
+   <script src="src/renderer/app.js"></script>
+ </body>
+ </html>
 diff --git a/test/main.test.js b/test/main.test.js
-index f55d721..6a7b59c 100644
+index 19d098a..dac92be 100644
 --- a/test/main.test.js
 +++ b/test/main.test.js
-@@ -152,6 +152,69 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
+@@ -10,7 +10,8 @@ const os = require("os");
+ const { createServices } = require("../src/main/app/services");
+ const { registerIpc } = require("../src/main/app/ipc");
+ const { Network } = require("../src/main/network/Network");
+-const { parseMultiConfigIni, buildSmartMergedConfigIni } = require("../src/main/config/ini");
++const { readRawIni, parseMultiConfigIni, buildSmartMergedConfigIni } = require("../src/main/config/ini");
++const { parseLogLine } = require("../src/main/report/LogReport");
+ const { isSameStationSubnet } = require("../src/main/network/ipv4");
+ const { getLocalDateInfo } = require("../src/main/storage/dates");
+ const { copyFileAsAdmin, COPY_AS_ADMIN_SCRIPT } = require("../src/main/config/ConfigStore");
+@@ -153,6 +154,69 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
      assert(r.valid && r.units.length === 2 && r.units[1].name === "B" && r.units[0].endpoints.length === 1, JSON.stringify(r));
    });
  
 +  // ===== Laporan Log (pengganti Report.exe) =====
 +  await test("config.ini bawaan: [LAPORAN] berisi 3 sumber VDU", () => {
-+    const l = M.readRawIni(template).laporan;
++    const l = readRawIni(template).laporan;
 +    assert(l.length === 3 && l[0].label === "Indikasi" && l[0].path === "D:\\CRA_LOG\\IND_BITS", JSON.stringify(l));
 +  });
 +  await test("migrasi: sumber [LAPORAN] milik Admin dipertahankan (label berspasi, path berisi ';')", () => {
 +    const old = "[PC]\nip1=172.25.9.10\n[ELIXS1]\nip1=172.25.9.8\n[LAPORAN]\nAlarm Stasiun = E:\\LOG;A\\ALARM\n";
-+    const merged = M.buildSmartMergedConfigIni(template, old);
-+    const l = M.readRawIni(merged).laporan;
++    const merged = buildSmartMergedConfigIni(template, old);
++    const l = readRawIni(merged).laporan;
 +    assert(l.length === 1 && l[0].label === "Alarm Stasiun" && l[0].path === "E:\\LOG;A\\ALARM", JSON.stringify(l));
-+    assert(M.parseMultiConfigIni(merged).valid, "config hasil migrasi tidak valid");
++    assert(parseMultiConfigIni(merged).valid, "config hasil migrasi tidak valid");
 +  });
 +
 +  const c0 = new Set(["Indikasi Trek Kosong"]);
 +  const c1 = new Set(["Indikasi Trek Terisi"]);
 +  await test("baris log ELIXS 7 kolom: 'Log change to 0', nama biasa vs ELIX VAR", () => {
 +    const line = "11/06/2026,06:35:23,AWN,POINT,IXL_318.AWN.P.W15.LOCK,W15,Log change to 0";
-+    const a = M.parseLogLine(line, false, c0, c1);
-+    const b = M.parseLogLine(line, true, c0, c1);
++    const a = parseLogLine(line, false, c0, c1);
++    const b = parseLogLine(line, true, c0, c1);
 +    assert(a.name === "AWN" && b.name === "W15" && a.desc === "IXL_318.AWN.P.W15.LOCK" && a.value === 0, JSON.stringify([a, b]));
 +    assert(a.t === new Date(2026, 5, 11, 6, 35, 23).getTime(), "waktu salah");
 +  });
 +  await test("baris log: daftar log_change_to_1/0, Alarm on/off, -1, 5 kolom + milidetik, baris rusak", () => {
-+    const on = M.parseLogLine("01/12/2026,08:00:00:250,T12,Trek 12,Indikasi Trek Terisi", false, c0, c1);
++    const on = parseLogLine("01/12/2026,08:00:00:250,T12,Trek 12,Indikasi Trek Terisi", false, c0, c1);
 +    assert(on.value === 1 && on.name === "T12" && on.desc === "Trek 12 - Indikasi Trek Terisi" && on.t % 1000 === 250, JSON.stringify(on));
-+    const unk = M.parseLogLine("01/12/2026,08:00:01,BDW,TRACK,IXL.T.15.CLEAR,15T,SIRKIT SEPUR ISI", true, c0, c1);
++    const unk = parseLogLine("01/12/2026,08:00:01,BDW,TRACK,IXL.T.15.CLEAR,15T,SIRKIT SEPUR ISI", true, c0, c1);
 +    assert(unk.value === -1 && unk.desc === "IXL.T.15.CLEAR - SIRKIT SEPUR ISI" && unk.name === "15T", JSON.stringify(unk));
-+    assert(M.parseLogLine("01/12/2026,08:00:02,G1,#,Genset,Alarm on", false, c0, c1).value === 1, "alarm on");
-+    assert(M.parseLogLine("01/12/2026,08:00:03,G1,#,Genset,Alarm off", false, c0, c1).value === 0, "alarm off");
-+    assert(M.parseLogLine("--- Page 1 ---", false, c0, c1) === null, "baris non-log diterima");
-+    assert(M.parseLogLine("01/12/2026,08:00:01,a,b", false, c0, c1) === null, "baris 4 kolom diterima");
++    assert(parseLogLine("01/12/2026,08:00:02,G1,#,Genset,Alarm on", false, c0, c1).value === 1, "alarm on");
++    assert(parseLogLine("01/12/2026,08:00:03,G1,#,Genset,Alarm off", false, c0, c1).value === 0, "alarm off");
++    assert(parseLogLine("--- Page 1 ---", false, c0, c1) === null, "baris non-log diterima");
++    assert(parseLogLine("01/12/2026,08:00:01,a,b", false, c0, c1) === null, "baris 4 kolom diterima");
 +  });
 +  await test("laporan: filter waktu/nama/nilai/batas; file di luar rentang & bukan .wri/.dat tidak dibaca", async () => {
 +    const dir = path.join(SCRATCH, "IND_BITS");
@@ -718,14 +861,14 @@ index f55d721..6a7b59c 100644
 +    put("catatan.txt", [L("08:15:00", "11T", "Log change to 1")]);
 +
 +    const q = { source: dir, start: new Date(2026, 11, 1, 8).getTime(), end: new Date(2026, 11, 1, 10).getTime(), elixVar: true };
-+    const all = await M.queryLogReport(q);
++    const all = await services.report.query(q);
 +    assert(all.total === 4 && all.files === 4 && all.scanned === 2, JSON.stringify(all));
 +    assert(all.rows.map((r) => `${r[1]}=${r[3]}`).join() === "13T=1,11T=1,12T=0,11T=0", JSON.stringify(all.rows));
-+    const f = await M.queryLogReport({ ...q, name: "11t", value: "0" });
++    const f = await services.report.query({ ...q, name: "11t", value: "0" });
 +    assert(f.total === 1 && f.rows[0][0] === new Date(2026, 11, 1, 9).getTime(), JSON.stringify(f));
-+    const lim = await M.queryLogReport({ ...q, limit: 2 });
++    const lim = await services.report.query({ ...q, limit: 2 });
 +    assert(lim.rows.length === 2 && lim.total === 4, JSON.stringify(lim));
-+    const one = await M.queryLogReport({ ...q, source: path.join(dir, "h0001.dat"), desc: "ixl.t.12" });
++    const one = await services.report.query({ ...q, source: path.join(dir, "h0001.dat"), desc: "ixl.t.12" });
 +    assert(one.total === 1 && one.rows[0][1] === "12T", JSON.stringify(one));
 +    const missing = await handlers["report-query"](null, { ...q, source: path.join(dir, "tidak-ada") });
 +    assert(/tidak ditemukan/.test(missing.error), JSON.stringify(missing));

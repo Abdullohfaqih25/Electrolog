@@ -1,0 +1,453 @@
+/* Tema Industrial Dark / HMI: tampilan normal tenang (abu-abu netral),
+   warna jenuh hanya untuk status (hijau OK, amber peringatan, merah gagal).
+   Tata letak meniru halaman web ElectroLogIXS: header logo, tab biru, sidebar grup, kotak log. */
+:root {
+  --bg: #15191e;
+  --panel: #1d2228;
+  --panel-2: #242a31;
+  --border: #323a43;
+  --text: #d6dbe0;
+  --muted: #8a949e;
+  --accent: #5b9be0;        /* biru judul & tab, seperti halaman ELIXS */
+  --accent-strong: #2f6fb5;
+  --ok: #3fb950;
+  --warn: #e0a526;
+  --fail: #f0524f;
+  --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+
+  /* Kaca hanya untuk lapisan kontrol/navigasi (header, tab, sidebar, tombol, status bar, modal).
+     Konten (status, tabel, log) tetap solid agar keterbacaan HMI terjaga. */
+  --glass: rgba(44, 51, 60, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 60%);
+  --blur: blur(18px) saturate(150%);
+}
+
+/* Windows 11: latar jendela = material Mica (warna wallpaper), halaman dibuat semi-transparan */
+html.material body { background: rgba(10, 13, 17, 0.45); }
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+code, .mono { font-family: var(--mono); }
+
+/* ===== Header + tab: satu panel kaca yang menempel di atas, konten bergulir di bawahnya ===== */
+.chrome {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--glass-sheen), var(--glass);
+  backdrop-filter: var(--blur);
+  border-bottom: 1px solid rgba(91, 155, 224, 0.35);
+  box-shadow: var(--glass-hi), 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+/* Header (logo + info stasiun, seperti "Site ID / Chassis ID") */
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px 4px;
+}
+
+.logo {
+  font-size: 19px;
+  font-weight: 700;
+  color: #e9edf0;
+  padding: 3px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  letter-spacing: 0.3px;
+}
+
+.logo span { color: var(--accent); }
+
+.site-info {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+
+.site-info b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+
+/* Bar tab: tab aktif = kapsul kaca biru (biru tab halaman ELIXS) */
+.tabs {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 16px 8px;
+}
+
+.tab {
+  padding: 4px 18px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(47, 111, 181, 0.6);
+  border: 1px solid rgba(140, 185, 240, 0.45);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.tab-btn {
+  padding: 3px 14px;
+  font: 600 12px "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  box-shadow: var(--glass-hi);
+  cursor: pointer;
+}
+
+.tab-btn:hover { border-color: var(--accent); }
+
+/* ===== Sidebar ===== */
+.layout { flex: 1; display: flex; }
+
+.sidebar {
+  width: 225px;
+  flex-shrink: 0;
+  padding: 12px 14px 16px;
+  background: var(--glass-sheen), var(--glass);
+  border-right: 1px solid var(--glass-border);
+}
+
+.sidebar h3 {
+  margin: 14px 0 6px;
+  padding-bottom: 3px;
+  font-size: 14px;
+  font-style: italic;
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar h3:first-child { margin-top: 0; }
+
+.side-list { list-style: none; }
+
+.side-list li { display: flex; gap: 8px; padding: 4px 0 4px 4px; }
+
+.side-list .name { font-weight: 600; }
+
+.sub { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+
+.empty { color: var(--muted); font-style: italic; }
+
+.dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #56606a;
+}
+
+.dot.ok { background: var(--ok); }
+.dot.warn { background: var(--warn); }
+.dot.fail { background: var(--fail); }
+
+.pill {
+  display: inline-block;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.pill.ok { color: var(--ok); border-color: rgba(63, 185, 80, 0.5); }
+.pill.fail { color: var(--fail); border-color: rgba(240, 82, 79, 0.55); }
+
+.sub-label { margin-top: 8px; font-size: 11px; color: var(--muted); }
+
+.path { font-family: var(--mono); font-size: 11.5px; color: var(--muted); word-break: break-all; }
+
+/* ===== Konten utama ===== */
+main { flex: 1; min-width: 0; padding: 14px 18px 18px; }
+
+.title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+h1 { font-size: 20px; color: var(--accent); }
+
+/* Tombol = kapsul kaca */
+.btn {
+  padding: 5px 16px;
+  font: 600 12.5px "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  box-shadow: var(--glass-hi);
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+
+.btn.primary {
+  color: #fff;
+  background: linear-gradient(180deg, rgba(86, 150, 220, 0.9), rgba(47, 111, 181, 0.9));
+  border-color: rgba(140, 185, 240, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(47, 111, 181, 0.35);
+}
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Baris status: jawaban sekilas "apakah log aman?" */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 11px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 6px solid #56606a;
+  border-radius: 12px;
+}
+
+.status-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.status-title { font-size: 15px; font-weight: 700; }
+
+.status-detail { font-size: 12.5px; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+
+.status-body { flex: 1; min-width: 0; }
+
+/* Persen langkah yang sedang berjalan (halaman log / KB file GDA) */
+.bar { height: 5px; margin-top: 6px; overflow: hidden; background: rgba(255, 255, 255, 0.08); border-radius: 999px; }
+
+.bar > div { height: 100%; width: 0; background: var(--accent); }
+
+.status[data-level="run"] { border-left-color: var(--accent); }
+.status[data-level="ok"] { border-left-color: var(--ok); }
+.status[data-level="ok"] .status-icon { color: var(--ok); }
+.status[data-level="warn"] { border-left-color: var(--warn); background: rgba(224, 165, 38, 0.09); }
+.status[data-level="warn"] .status-icon,
+.status[data-level="warn"] .status-title { color: var(--warn); }
+.status[data-level="fail"] { border-left-color: var(--fail); background: rgba(240, 82, 79, 0.1); }
+.status[data-level="fail"] .status-icon,
+.status[data-level="fail"] .status-title { color: var(--fail); }
+.status[data-level="fail"] .status-detail { color: #e9b7b5; }
+
+.spinner {
+  width: 20px;
+  height: 20px;
+  border: 3px solid rgba(91, 155, 224, 0.25);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite; /* satu-satunya animasi, hanya saat download berjalan */
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.info-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.info-row code { color: var(--text); }
+
+/* Tabel hasil per unit (konten: solid) */
+.table-wrap { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; }
+
+table.grid { width: 100%; border-collapse: collapse; background: var(--panel); }
+
+.grid th {
+  padding: 6px 10px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.grid th.num, .grid td.num { text-align: right; }
+
+.grid td { padding: 7px 10px 3px; vertical-align: top; border-top: 1px solid var(--border); }
+
+.grid td.num { font-family: var(--mono); }
+
+.grid td.unit { font-weight: 700; white-space: nowrap; }
+
+.grid th.num { width: 72px; }
+
+.grid tr.detail td { padding: 0 10px 8px; border-top: none; font-size: 12px; }
+
+.grid td.empty { padding: 14px 10px; text-align: center; }
+
+.tag {
+  display: inline-block;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid;
+  border-radius: 999px;
+}
+
+.tag.ok { color: var(--ok); border-color: rgba(63, 185, 80, 0.5); }
+.tag.warn { color: var(--warn); border-color: rgba(224, 165, 38, 0.55); }
+.tag.fail { color: var(--fail); border-color: rgba(240, 82, 79, 0.55); }
+
+.note { color: var(--warn); }
+.note.fail { color: var(--fail); }
+
+/* Kotak log aktivitas, seperti kotak log di halaman ELIXS */
+.section-label {
+  margin: 14px 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.logbox {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 4px 0;
+  font: 12px/1.55 var(--mono);
+  background: #0e1114;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.logbox div { padding: 0 10px; white-space: pre-wrap; word-break: break-word; }
+
+.logbox div.last { color: #fff; background: var(--accent-strong); }
+
+/* Banner pembaruan versi */
+.notice {
+  display: none;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 12px;
+}
+
+.notice-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+.notice-title { font-weight: 700; color: var(--accent); }
+
+.notice-sub { margin: 2px 0 4px; font-size: 12px; color: var(--muted); }
+
+.changes { margin: 4px 0 8px 18px; font-size: 12px; line-height: 1.55; }
+
+.notice-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Status bar bawah: kaca yang menempel di bawah */
+.statusbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 18px;
+  padding: 5px 16px;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--glass);
+  backdrop-filter: var(--blur);
+  border-top: 1px solid var(--glass-border);
+}
+
+/* Modal riwayat versi: kaca tebal di atas halaman yang di-blur */
+.modal-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(8, 10, 12, 0.45);
+  backdrop-filter: blur(6px);
+}
+
+.modal-box {
+  width: 100%;
+  max-width: 660px;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding: 16px 20px;
+  background: linear-gradient(160deg, rgba(58, 68, 80, 0.62), rgba(22, 26, 32, 0.82));
+  backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.modal-title { font-size: 15px; font-weight: 700; color: var(--accent); }
+
+#cfgText {
+  width: 100%;
+  height: 48vh;
+  padding: 10px 12px;
+  font: 12.5px/1.5 var(--mono);
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  resize: none;
+  outline: none;
+}
+
+#cfgText:focus { border-color: var(--accent); }
+
+#cfgError { min-height: 18px; margin-top: 8px; font-size: 12px; color: var(--fail); white-space: pre-wrap; }
+
+.release { margin-bottom: 10px; padding: 10px 12px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--glass-border); border-radius: 12px; }
+
+.release.current { border-left: 4px solid var(--accent); }
+
+.release-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+.release-ver { font-weight: 700; }
+
+.release-date { font-size: 12px; color: var(--muted); }

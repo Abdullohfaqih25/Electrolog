@@ -1,42 +1,43 @@
 // Jalankan: npm test
-// Memuat main.js di vm dengan electron & kartu jaringan palsu, lalu menguji alur download
+// Merakit layanan main process yang sama dengan main.js (createServices + registerIpc) memakai app, notifikasi,
+// dan kartu jaringan palsu, lalu menguji alur download lewat handler IPC asli
 // terhadap server ELIXS tiruan (login HMAC-MD5, 3 halaman log, session kick) di loopback 127.0.x.x.
-const vm = require("vm");
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const crypto = require("crypto");
 const os = require("os");
-const { createRequire } = require("module");
+const { createServices } = require("../src/main/app/services");
+const { registerIpc } = require("../src/main/app/ipc");
+const { Network } = require("../src/main/network/Network");
+const { parseMultiConfigIni, buildSmartMergedConfigIni } = require("../src/main/config/ini");
+const { isSameStationSubnet } = require("../src/main/network/ipv4");
+const { getLocalDateInfo } = require("../src/main/storage/dates");
+const { copyFileAsAdmin, COPY_AS_ADMIN_SCRIPT } = require("../src/main/config/ConfigStore");
 
 const PROJECT = path.join(__dirname, "..");
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), "electrolog-test-"));
 const DIRS = { desktop: path.join(SCRATCH, "desktop"), userData: path.join(SCRATCH, "userData"), app: path.join(SCRATCH, "app") };
 Object.values(DIRS).forEach((d) => fs.mkdirSync(d, { recursive: true }));
 
+// Log aplikasi (login, file tersimpan, peringatan) tidak ikut mengotori hasil uji
+const print = console.log.bind(console);
+console.log = console.warn = () => {};
+
 let fakeNics = [];
 let nicError = null; // simulasi GetAdaptersAddresses gagal (mis. banyak adaptor, adaptor DHCP sedang berganti status)
 const handlers = {};
 const toasts = [];
-const fakeElectron = {
-  app: {
-    getPath: (n) => DIRS[n] || SCRATCH, isPackaged: false, getAppPath: () => DIRS.app, getVersion: () => "1.1.0",
-    setAppUserModelId() {}, requestSingleInstanceLock: () => true, whenReady: () => new Promise(() => {}), on() {},
-  },
-  ipcMain: { handle: (n, fn) => (handlers[n] = fn) },
-  Notification: class { constructor(o) { this.o = o; } show() { toasts.push(this.o); } static isSupported() { return true; } },
-  BrowserWindow: class {},
-};
-const realRequire = createRequire(path.join(PROJECT, "main.js"));
-const fakeOs = { ...os, networkInterfaces: () => { if (nicError) throw nicError; return { FakeLAN: fakeNics }; } };
-const sandbox = {
-  require: (m) => (m === "electron" ? fakeElectron : m === "os" ? fakeOs : realRequire(m)),
-  process: { argv: ["electron", "."], env: { ProgramData: path.join(SCRATCH, "ProgramData") }, platform: "win32", exit: (c) => { throw new Error("exit " + c); } },
-  __dirname: PROJECT, console: { log() {}, warn() {}, error: console.error }, setTimeout, URLSearchParams, Buffer,
-};
-vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(PROJECT, "main.js"), "utf8"), sandbox, { filename: "main.js" });
-const M = sandbox;
+const argv = ["electron", "."];
+const services = createServices({
+  app: { getPath: (n) => DIRS[n] || SCRATCH, isPackaged: false, getAppPath: () => DIRS.app, getVersion: () => "1.1.0" },
+  appRoot: PROJECT,
+  notify: (title, body) => toasts.push({ title, body }),
+  argv,
+  env: { ProgramData: path.join(SCRATCH, "ProgramData") },
+  network: new Network({ networkInterfaces: () => { if (nicError) throw nicError; return { FakeLAN: fakeNics }; } }),
+});
+registerIpc({ handle: (n, fn) => (handlers[n] = fn) }, services);
 
 const results = [];
 async function test(name, fn) {
@@ -46,8 +47,8 @@ function assert(c, msg) { if (!c) throw new Error(msg); }
 
 // ---------- server ELIXS tiruan ----------
 const now = new Date();
-const today = M.getLocalDateInfo(now);
-const yday = M.getLocalDateInfo(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+const today = getLocalDateInfo(now);
+const yday = getLocalDateInfo(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
 // Potongan file GDA Vital asli dari perangkat: checksum tiap baris buatan perangkat sendiri, bukan buatan tes
 const GDA_HEAD = ["PIWP/ELECTRO CODE 50D", "IundefinedFB", "N0CC1", "F01A7",
   "D00MULAI       SLOT1OK     VO1         VO2         VO3         VO4         VO5         VO6         7C"];
@@ -126,29 +127,29 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
 (async () => {
   // ===== Fungsi murni =====
   await test("config.ini bawaan valid (1 unit, 2 IP PC)", () => {
-    const r = M.parseMultiConfigIni(fs.readFileSync(path.join(PROJECT, "config.ini"), "utf8"));
+    const r = parseMultiConfigIni(fs.readFileSync(path.join(PROJECT, "config.ini"), "utf8"));
     assert(r.valid && r.units.length === 1 && r.pcIps.length === 2, JSON.stringify(r));
   });
-  await test("oktet > 255 ditolak", () => assert(!M.parseMultiConfigIni("[PC]\nip1=1.2.3.400\n[ELIXS1]\nip1=1.2.3.4").valid, "diterima"));
-  await test("IP ELIXS == IP PC ditolak", () => assert(!M.parseMultiConfigIni("[PC]\nip1=1.2.3.4\n[ELIXS1]\nip1=1.2.3.4").valid, "diterima"));
+  await test("oktet > 255 ditolak", () => assert(!parseMultiConfigIni("[PC]\nip1=1.2.3.400\n[ELIXS1]\nip1=1.2.3.4").valid, "diterima"));
+  await test("IP ELIXS == IP PC ditolak", () => assert(!parseMultiConfigIni("[PC]\nip1=1.2.3.4\n[ELIXS1]\nip1=1.2.3.4").valid, "diterima"));
   await test("cek subnet /24", () => {
-    assert(M.isSameStationSubnet("172.25.4.10", "172.25.4.8"), "same");
-    assert(!M.isSameStationSubnet("172.25.4.10", "172.26.4.8"), "diff");
-    assert(!M.isSameStationSubnet("172.25.4.10", "172.25.5.8", "255.255.0.0"), "/16 tetap /24");
+    assert(isSameStationSubnet("172.25.4.10", "172.25.4.8"), "same");
+    assert(!isSameStationSubnet("172.25.4.10", "172.26.4.8"), "diff");
+    assert(!isSameStationSubnet("172.25.4.10", "172.25.5.8", "255.255.0.0"), "/16 tetap /24");
   });
   await test("nama unit dengan '#' tidak terpotong, komentar ';' dibuang", () => {
-    const r = M.parseMultiConfigIni("[PC]\nip1=10.0.0.1 ; LAN utama\n[ELIXS1]\nname = Gardu #1\nip1=10.0.0.2");
+    const r = parseMultiConfigIni("[PC]\nip1=10.0.0.1 ; LAN utama\n[ELIXS1]\nname = Gardu #1\nip1=10.0.0.2");
     assert(r.valid && r.units[0].name === "Gardu #1", JSON.stringify(r));
   });
 
   // ===== Migrasi installer =====
   const template = fs.readFileSync(path.join(PROJECT, "config.ini"), "utf8");
   await test("migrasi: template + dirinya sendiri tidak berubah", () => {
-    assert(M.buildSmartMergedConfigIni(template, template).replace(/\r\n/g, "\n") === template.replace(/\r\n/g, "\n"), "berubah");
+    assert(buildSmartMergedConfigIni(template, template).replace(/\r\n/g, "\n") === template.replace(/\r\n/g, "\n"), "berubah");
   });
   await test("migrasi: ELIXS2 milik Admin diaktifkan kembali", () => {
     const old = "[PC]\nip1=172.25.9.10\nip2=172.26.9.10\n[ELIXS1]\nip1=172.25.9.8\n[ELIXS2]\nname=B\nip1=172.25.9.9\n";
-    const r = M.parseMultiConfigIni(M.buildSmartMergedConfigIni(template, old));
+    const r = parseMultiConfigIni(buildSmartMergedConfigIni(template, old));
     assert(r.valid && r.units.length === 2 && r.units[1].name === "B" && r.units[0].endpoints.length === 1, JSON.stringify(r));
   });
 
@@ -156,13 +157,13 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
   await test("retensi hapus > 90 hari, simpan 90 hari", () => {
     const logs = path.join(DIRS.desktop, "Logs");
     ["2026-08-31", "2026-09-01", "notes"].forEach((d) => fs.mkdirSync(path.join(logs, d), { recursive: true }));
-    const r = M.cleanupOldLogs(90, new Date(2026, 10, 30, 9));
+    const r = services.retention.cleanup(new Date(2026, 10, 30, 9));
     assert(r.deletedFolders.join() === "2026-08-31" && fs.existsSync(path.join(logs, "2026-09-01")), JSON.stringify(r));
     fs.rmSync(logs, { recursive: true, force: true });
   });
   await test("instalasi baru tidak dilaporkan 'diperbarui dari v1.0.0'", () => {
     fs.writeFileSync(path.join(DIRS.userData, "Preferences"), "{}");
-    const v = M.getVersionAndUpdateInfo(false);
+    const v = services.version.info(false);
     assert(v.previousVersion === null && v.showUpdateNotification, JSON.stringify(v));
   });
 
@@ -322,10 +323,8 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
   });
   // Jalur UAC tidak bisa diuji otomatis; yang diuji di sini perintah salinnya sendiri, hanya tanpa elevasi
   await test("editor config: perintah salin jalur Administrator benar untuk path berspasi & karakter khusus", async () => {
-    const fnSrc = fs.readFileSync(path.join(PROJECT, "main.js"), "utf8").match(/function copyFileAsAdmin\(src, dst\) \{[\s\S]*?\n\}\r?\n/)[0];
-    assert(fnSrc.includes("-Verb RunAs "), "penanda elevasi tidak ditemukan");
-    const copy = new Function("execFile", "path", "process", "Buffer", fnSrc.replace("-Verb RunAs ", "") + "; return copyFileAsAdmin;")(
-      require("child_process").execFile, path, process, Buffer);
+    assert(COPY_AS_ADMIN_SCRIPT.includes("-Verb RunAs "), "penanda elevasi tidak ditemukan");
+    const copy = (src, dst) => copyFileAsAdmin(src, dst, COPY_AS_ADMIN_SCRIPT.replace("-Verb RunAs ", ""));
     const dir = path.join(SCRATCH, "dir %x% & (a)'b");
     fs.mkdirSync(dir, { recursive: true });
     const from = path.join(dir, "new config.ini");
@@ -418,15 +417,15 @@ const lastHistoryRow = () => fs.readFileSync(historyFile(), "utf8").trim().split
   await test("terbuka dari Startup (--autostart): download pertama ditunda 5 menit; dibuka manual: langsung", () => {
     const delay = () => handlers["get-first-run-delay"]();
     assert(delay() === 0, `dibuka manual tetapi ditunda ${delay()} ms`);
-    M.process.argv.push("--autostart");
+    argv.push("--autostart");
     try {
       assert(delay() === 300000, `--autostart -> ${delay()} ms, harusnya 300000`);
-    } finally { M.process.argv.pop(); }
+    } finally { argv.pop(); }
   });
 
   fs.rmSync(SCRATCH, { recursive: true, force: true });
-  for (const [s, n, m] of results) console.log(`${s}  ${n}${m ? "\n      -> " + m : ""}`);
+  for (const [s, n, m] of results) print(`${s}  ${n}${m ? "\n      -> " + m : ""}`);
   const failed = results.filter((r) => r[0] === "FAIL").length;
-  console.log(`\n${results.length - failed}/${results.length} lulus`);
+  print(`\n${results.length - failed}/${results.length} lulus`);
   process.exit(failed ? 1 : 0);
 })();

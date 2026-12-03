@@ -15,6 +15,7 @@
     "productName": "ElectroLogIXS",
     "files": [
       "main.js",
+      "src/**/*",
       "preload.js",
       "status.html",
       "splash.html",
